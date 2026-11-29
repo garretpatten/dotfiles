@@ -47,7 +47,7 @@ locally on files you changed (or on the whole repo when unsure).
 ### Full local checklist
 
 From the repository root, with common CLI tools installed (`shellcheck`,
-`yamllint`, `stylua`, `taplo`, `actionlint` as needed):
+`shfmt`, `yamllint`, `stylua`, `taplo`, `actionlint` as needed):
 
 ```bash
 npm ci
@@ -58,6 +58,8 @@ npx markdownlint-cli2 "**/*.md" "#node_modules"
 yamllint -f standard .github .yamllint
 
 find config/githooks -maxdepth 1 -type f \( -name 'pre-commit' -o -name '*.sh' -o -name '*.bash' -o -name '*.zsh' \) -exec shellcheck {} +
+
+shfmt -d <changed shell files> # fix with: shfmt -w <files>
 
 actionlint
 
@@ -86,6 +88,10 @@ changed paths match.
 - **ShellCheck** — `home/.bashrc`, `home/.zshrc`, `config/githooks/*`. Check:
   `find config/githooks -maxdepth 1 -type f \( -name 'pre-commit' -o -name '*.sh' -o -name '*.bash' -o -name '*.zsh' \) -exec shellcheck {} +` — Keep
   `# shellcheck` directives when intentional
+- **shfmt** — changed shell files, the same set CI lints: `.sh`/`.bash`/`.zsh`
+  extensions plus extensionless scripts detected by shebang. Check:
+  `shfmt -d <files>` — Fix: `shfmt -w <files>`. Existing trees are not all
+  canonical, so check only the files you changed, exactly like CI does.
 - **actionlint** — `.github/workflows/`, `.github/actions/`. Check: `actionlint`
 - **StyLua** — `config/nvim/**/*.lua`. Check: `stylua --check config/nvim` — Fix:
   `stylua config/nvim`
