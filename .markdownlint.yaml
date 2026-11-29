@@ -1,0 +1,9 @@
+default: true
+
+# Match ubuntu-setup-scripts / macOS-setup-scripts: prose, tables, and
+# copy/paste commands exceed 80 columns, so line-length linting is off.
+MD007:
+  indent: 2
+MD013: false
+MD033:
+  allowed_elements: [img]

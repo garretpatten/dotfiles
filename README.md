@@ -9,7 +9,7 @@ into the tree.
 
 [![MIT License](https://img.shields.io/github/license/garretpatten/dotfiles?style=flat-square&label=license&color=458588)](./LICENSE)
 [![Quality checks](https://img.shields.io/github/actions/workflow/status/garretpatten/dotfiles/quality-checks.yaml?branch=master&style=flat-square&label=quality&logo=github)](https://github.com/garretpatten/dotfiles/actions/workflows/quality-checks.yaml)
-[![Security checks](https://img.shields.io/github/actions/workflow/status/garretpatten/dotfiles/security-checks.yaml?branch=master&style=flat-square&label=security&logo=github)](https://github.com/garretpatten/dotfiles/actions/workflows/security-checks.yaml)
+[![Security checks](https://img.shields.io/github/actions/workflow/status/garretpatten/dotfiles/security-guardrails.yaml?branch=master&style=flat-square&label=security&logo=github)](https://github.com/garretpatten/dotfiles/actions/workflows/security-guardrails.yaml)
 [![OpenSSF Scorecard](https://img.shields.io/badge/OpenSSF-Scorecard-101828?style=flat-square&logo=openssf)](https://securityscorecards.dev/viewer/?uri=github.com/garretpatten/dotfiles)
 [![Last commit](https://img.shields.io/github/last-commit/garretpatten/dotfiles?style=flat-square&label=updated)](https://github.com/garretpatten/dotfiles/commits/master/)
 
@@ -101,7 +101,7 @@ Contribution and automation notes for agents live in [`AGENTS.md`](./AGENTS.md).
 
 ### Other
 
-- **Taskwarrior** — `taskwarrior/` (includes a themes submodule)
+- **Taskwarrior** — `taskwarrior/` (themes vendored in-repo)
 - **OpenCode** — `config/opencode/` (AI agent config; Google Workspace MCP setup
   in [docs/opencode/README.md](./docs/opencode/README.md)). Global skills live in
   `config/opencode/skills/` (`github-audit`, `resolve-issue`, and the pinned
