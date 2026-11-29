@@ -80,6 +80,9 @@ export PATH="$PATH:$HOME/.lmstudio/bin"
 #
 # Proton Pass CLI
 export PATH="$HOME/.local/bin:$PATH"
+#
+# opencode CLI
+export PATH="$HOME/.opencode/bin:$PATH"
 
 ### Aliases
 #
