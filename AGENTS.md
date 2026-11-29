@@ -66,7 +66,6 @@ stylua --check config/nvim
 taplo check config/alacritty/alacritty.toml config/nvim/.stylua.toml
 
 jq -e . < config/nvim/lazy-lock.json
-jq -e . < .markdownlint.json
 jq -e . < package.json
 jq -e . < vs-code/settings.json
 jq -e . < .vscode/settings.json
@@ -82,7 +81,7 @@ changed paths match.
 - **Prettier** — JS/TS, JSON, CSS, Markdown, YAML (`.prettierrc`, `.prettierignore`).
   Check: `npx prettier --check .` — Fix: `npx prettier --write .`
 - **markdownlint-cli2** — `**/*.md`. Check:
-  `npx markdownlint-cli2 "**/*.md" "#node_modules"` — Fix manually (`.markdownlint.json`)
+  `npx markdownlint-cli2 "**/*.md" "#node_modules"` — Fix manually (`.markdownlint.yaml`)
 - **yamllint** — `.yml`/`.yaml`. Check: `yamllint -f standard .github .yamllint`
 - **ShellCheck** — `home/.bashrc`, `home/.zshrc`, `config/githooks/*`. Check:
   `find config/githooks -maxdepth 1 -type f \( -name 'pre-commit' -o -name '*.sh' -o -name '*.bash' -o -name '*.zsh' \) -exec shellcheck {} +` — Keep
@@ -148,8 +147,9 @@ When this repo lives under another project (nested path such as **`src/dotfiles`
 
 - **Quality**: `.github/workflows/quality-checks.yaml` — all linters listed above
   (`stylua_run`, `shellcheck_run`, etc.).
-- **Security**: `.github/workflows/security-checks.yaml` — Semgrep and TruffleHog
-  on pull requests. Avoid adding secrets or high-risk patterns.
+- **Security**: `.github/workflows/security-guardrails.yaml` — OpenGrep,
+  supply-chain, and TruffleHog scans on pull requests. Avoid adding secrets or
+  high-risk patterns.
 
 Whenever a GitHub workflow is added, all GitHub Action pins in that workflow
 should be updated to point to the full-length commit SHA of the most recent

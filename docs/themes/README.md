@@ -18,7 +18,7 @@ Everything below assumes you might override **`DOTFILES_THEME`** or individual a
 
 - **Oh My Posh**: **`home/zsh/oh-my-posh-theme.zsh`** (sourced from **`home/zsh/{darwin,arch,fedora,ubuntu}.zsh`**) picks `config/oh-my-posh/themes/{gruvbox,everforest}-amro.omp.json`.
 - **zsh-syntax-highlighting**: optional **`home/zsh/themes/<theme>-syntax.zsh`** — not wired by default; Gruvbox colors are set inline in **`home/.zshrc`**.
-- **Tmux**: **`home/.tmux.conf`** sources **`~/.config/tmux/includes/base.conf`**, which loads **`~/.config/tmux/themes/gruvbox.conf`**. Run **`setup.sh --link-xdg-config`** so **`~/.config/tmux`** points at **`config/tmux/`**.
+- **Tmux**: **`home/.tmux.conf`** sources **`~/.config/tmux/includes/base.conf`**, which loads **`~/.config/tmux/themes/gruvbox.conf`**. Symlink **`config/tmux/`** to **`~/.config/tmux/`**.
   Per-session override: `DOTFILES_THEME=everforest zsh`  
   Machine-only override (no git edits): add `export DOTFILES_THEME=everforest` to `~/.local_extras`.
 
@@ -39,7 +39,7 @@ On macOS, **Ghostty** maps two-finger scroll to **arrow keys** when the app is i
 Primary **`config/ghostty/config`** sets **`theme = gruvbox-dark-hard-contrast`** (palette **`themes/gruvbox-dark-hard-contrast`**).
 Optional snippets **`theme-gruvbox.inc`**, **`theme-everforest.inc`**, and **`core.inc`** duplicate settings for alternate split layouts — the single-file **`config`** in this repo is canonical.
 
-Symlink **`config/ghostty/`** to **`~/.config/ghostty/`** (e.g. via **`setup.sh --link-xdg-config`**).
+Symlink **`config/ghostty/`** to **`~/.config/ghostty/`**.
 
 ## btop
 
