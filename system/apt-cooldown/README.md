@@ -33,6 +33,9 @@ upgrade pulls the accumulated 7-day backlog.
 
 ## Notes
 
+- Index refreshes are bounded — per-request connect/stall timeouts, three
+  retries, and a hard cap on the whole `apt-get update` — so a wedged fetch
+  cannot hold the apt lists lock indefinitely.
 - Requires Ubuntu 24.04+ `apt`, which auto-detects snapshot-capable
   repositories via the `Snapshots:` field in their Release files.
 - Override a single run with `apt install <pkg> --snapshot <id>`, or remove

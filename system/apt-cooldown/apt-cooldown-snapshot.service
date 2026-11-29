@@ -6,4 +6,7 @@ Wants=network-online.target
 
 [Service]
 Type=oneshot
+# Backstop if the script's own bounds are defeated: never let a wedged run
+# hold the apt lists lock.
+TimeoutStartSec=25min
 ExecStart=/usr/local/sbin/apt-cooldown-snapshot
