@@ -110,31 +110,30 @@ tools for the file types you touched so CI does not fail on unrelated paths.
 
 - **`config/`** — XDG configs (Neovim, terminals, themes). Neovim Lua lives under
   `config/nvim/`; format with StyLua.
-- **`home/`** — Dotfiles synced to `$HOME` (`.zshrc`, `.bashrc`, `.tmux.conf`,
-  etc.). OS-specific zsh snippets: `home/zsh/{darwin,arch,fedora,ubuntu}.zsh`.
+- **`home/`** — Dotfiles linked per file into `$HOME` (`.zshrc`, `.bashrc`,
+  `.zshenv`, `.vimrc`, etc.). OS-specific zsh snippets:
+  `config/zsh/{darwin,arch,fedora,ubuntu}.zsh`.
 - **`vs-code/`** — Editor settings reference (not always symlinked).
 
-`home/.zshrc` defines `DOTFILES` via `~/.dotfiles_path` and exports XDG defaults.
-Secrets belong in `~/.local_extras`, not in this repo.
+`home/.zshrc` defines `DOTFILES` by reading `~/.dotfiles_path` (fallback
+`~/Projects/dotfiles`) and exports XDG defaults. Secrets belong in
+`~/.local_extras`, not in this repo.
 
-## Embedding as a submodule (consumers)
+## Consumers (setup-scripts repos)
 
-When this repo lives under another project (nested path such as **`src/dotfiles`**):
+The `*-setup-scripts` repositories provision machines against a **standalone
+clone** of this repo — never an embedded copy or submodule:
 
-- **`DOTFILES` must be the nested checkout**, not the parent repo root — typically
-  via **`~/.dotfiles_path`**, **`export DOTFILES`** in **`~/.local_extras`**, or
-  discovery defaults.
-- **Two-step Git workflow**: Commit here, push submodule remote, then bump the
-  submodule pointer + commit in the parent repository.
-- **Provisioning**: Parent orchestration often **copies only some** **`config/`**
-  subtrees; installing the **full** XDG symlink layout links each
-  **`config/<app>/`** directory into **`$XDG_CONFIG_HOME`** (see **`README.md`**).
-  Modular **`home/.tmux.conf`** that **`source-file`s `~/.config/tmux`** requires
-  **`config/tmux`** under **`~/.config`** unless **`home/.tmux.conf`** is older
-  self-contained inline config.
+- Each machine keeps the clone at **`~/Projects/dotfiles`**; the setup scripts
+  clone it if absent, fast-forward it if present, and record the path in
+  **`~/.dotfiles_path`**.
+- Provisioning links configs against the clone in tiers (see **`README.md`**):
+  whole-dir `~/.config/<app>` symlinks for state-free apps, hybrids for
+  `opencode`/`ghostty`, and per-file links for **`home/`**.
+- **No pointer workflow**: changes land here and every machine sees them on
+  the next pull. Setup scripts never edit inside the clone.
 - **Lint/devdeps**: **`npm ci`** applies to **this** tree’s **`package.json`**;
-  the parent project’s **`npm`** install does not substitute unless documented
-  otherwise.
+  a setup repo’s **`npm`** install does not substitute.
 
 ## Conventions
 

@@ -3,9 +3,9 @@
 <img src="docs/assets/dotfiles-mark.svg" alt="" width="88" height="88">
 
 **Personal, portable developer environment** — shell startup, XDG app configs,
-editors, terminals, and CI-backed quality checks. Designed to symlink or vend
-across machines (including nested submodule layouts) without one-off paths baked
-into the tree.
+editors, terminals, and CI-backed quality checks. Every machine keeps one clone
+at `~/Projects/dotfiles` and symlinks its configs against it — no one-off paths
+baked into the tree.
 
 [![MIT License](https://img.shields.io/github/license/garretpatten/dotfiles?style=flat-square&label=license&color=458588)](./LICENSE)
 [![Quality checks](https://img.shields.io/github/actions/workflow/status/garretpatten/dotfiles/quality-checks.yaml?branch=master&style=flat-square&label=quality&logo=github)](https://github.com/garretpatten/dotfiles/actions/workflows/quality-checks.yaml)
@@ -15,20 +15,19 @@ into the tree.
 
 ## Layout
 
-Automation can copy or symlink entire trees without per-file mapping:
+Provisioning symlinks entire trees against the clone without per-file mapping:
 
 - **`config/`** — XDG-style application configs (Neovim, Ghostty, Zellij,
   Alacritty, Kitty, Oh My Posh themes, etc.). Paths inside these files avoid
   machine-specific locations where possible (e.g. Neovim uses `stdpath()` for
   cache/state; Alacritty theme imports use `$HOME/.config/...`).
-- **`home/`** — Dotfiles meant for the home directory (e.g. `.zshrc`,
-  `.bashrc`, `.tmux.conf`, `.vimrc`). Tmux 3.1+ can use
-  `~/.config/tmux/tmux.conf`; this repo still ships **`~/.tmux.conf`** for
-  broad compatibility. Link `home/.cargo/config.toml` per file — never the
-  whole `.cargo` tree, which rustup owns.
-- **`system/`** — Root-owned system configuration applied by provisioning
-  scripts in the parent repositories (currently the apt snapshot cooldown
-  kit, [system/apt-cooldown](./system/apt-cooldown/README.md)).
+- **`home/`** — Dotfiles linked per file into the home directory (`.zshrc`,
+  `.bashrc`, `.zshenv`, `.vimrc`). Tmux reads `~/.config/tmux/tmux.conf` via
+  the `config/tmux` symlink. Link `home/.cargo/config.toml` per file — never
+  the whole `.cargo` tree, which rustup owns.
+- **`system/`** — Root-owned system configuration applied by the
+  `*-setup-scripts` provisioning repositories (currently the apt snapshot
+  cooldown kit, [system/apt-cooldown](./system/apt-cooldown/README.md)).
 
 ### XDG directories
 
@@ -44,29 +43,37 @@ Automation can copy or symlink entire trees without per-file mapping:
 Tools that respect these (including many terminals and Neovim) can find configs
 under `~/.config` without littering `$HOME`.
 
-## Embedding as a submodule (or vendored copy)
+## Machine model (standalone clone)
 
-Some projects ship this repo under a nested path (for example
-**`src/dotfiles/`** in [macOS-setup-scripts]). In that layout, keep these in mind:
+Machines do not vendor this repo — each keeps one persistent clone at
+`~/Projects/dotfiles` and symlinks every config back to it:
 
-[macOS-setup-scripts]: https://github.com/garretpatten/macOS-setup-scripts
-
-- **OS-specific zsh snippets** live in **`config/zsh/`** and are picked up
-  automatically once **`~/.config/zsh`** is symlinked by the provisioning scripts.
-  No path variables need to point at the repo root.
-- **Two Git histories**: Changes land in **this** repository first. The parent then
-  records the new submodule commit with **`git add <submodule-path>`** and its own
-  commit. **`git submodule update --init`** (or **`--remote`**) only fetches what
-  the parent has pinned.
-- **Parent scripts may copy a subset of `config/`**. For example, one phase might
-  install terminals and another Neovim; that is not always the full **`config/`**
-  tree. Setup and provisioning scripts live in the parent repository (e.g.
-  [macOS-setup-scripts]); this repo contains only configs, not scripts.
-
+- **Clone location**: the `*-setup-scripts` repositories clone this repo to
+  `~/Projects/dotfiles` if absent (fast-forward if present) and record the path
+  in **`~/.dotfiles_path`**. `home/.zshrc` resolves `DOTFILES` from that file at
+  runtime, falling back to `~/Projects/dotfiles`.
+- **Whole-dir symlinks** (`~/.config/<app>` → the clone's `config/<app>/`) for
+  apps that write no state into their config dir: `alacritty`, `btop`,
+  `fastfetch`, `githooks`, `kitty`, `lazygit`, `nvim`, `oh-my-posh`, `pip`,
+  `tmux`, `uv`, `yazi`, `zellij`, `zsh`.
+- **Hybrid** (real dir; selected entries symlinked into the clone) where apps
+  write runtime state: `opencode` (`AGENTS.md`, `commands`, `opencode.jsonc`,
+  `skills`, `cli.json`) and `ghostty` (a machine-local `config` entry that
+  `config-file`-includes `base.conf` plus `linux.conf` or `macos.conf`, with a
+  `themes` symlink — Ghostty has no conditional includes, so per-OS selection
+  happens at provision time).
+- **home/ files** link per file (`~/.zshrc`, `~/.zshenv`, `~/.vimrc`,
+  `~/.npmrc`); `~/.bashrc` is copy-if-missing so existing machines keep the
+  distro default; `~/.bundle/config` stays machine-local.
+- **Updates flow by pulling**: machines fast-forward the clone daily and re-run
+  an idempotent link pass (scheduler and sync owned by the setup repos);
+  whole-dir symlinks propagate instantly. Setup scripts create the links for
+  fresh machines and never edit inside the clone.
 - **Node tooling for this repo** (Prettier, markdownlint, etc.) uses
-  **`package.json` here**. A parent project’s **`npm ci`** at its own root does
-  not replace **`(cd path/to/dotfiles && npm ci)`** when you lint or develop
-  **inside** the dotfiles tree.
+  **`package.json` here**; run `npm ci` inside the clone.
+
+Machine- or work-specific settings live in `~/.local_extras`, sourced by
+`home/.zshrc` and `home/.bashrc` when present — never in this repo.
 
 ## CI and supply chain
 
@@ -96,17 +103,20 @@ Contribution and automation notes for agents live in [`AGENTS.md`](./AGENTS.md).
   `change_detection.enabled = false` for non-interrupting installs and
   automation). **`lazy-lock.json`** is committed so plugin revisions match across
   machines. Example headless sync:
-  `XDG_CONFIG_HOME=/path/to/this/repo/config nvim --headless "+Lazy! sync" +qa`
+  `XDG_CONFIG_HOME=~/Projects/dotfiles/config nvim --headless "+Lazy! sync" +qa`
 - **VS Code** — `vs-code/`
 
 ### Other
 
+- **Fastfetch** — `config/fastfetch/` (OS-agnostic; the logo auto-selects per OS)
+- **Yazi** — `config/yazi/`
 - **Taskwarrior** — `taskwarrior/` (themes vendored in-repo)
 - **OpenCode** — `config/opencode/` (AI agent config; Google Workspace MCP setup
   in [docs/opencode/README.md](./docs/opencode/README.md)). Global skills live in
   `config/opencode/skills/` (`github-audit`, `resolve-issue`, and the pinned
-  [obsidian-skills] submodule). Update submodules (including the skills) with
-  `git submodule update --remote --recursive`, then commit the bumped pointers.
+  [obsidian-skills] submodule). Consumers fetch the pinned skills with
+  `git submodule update --init --recursive`; maintainers bump it intentionally
+  (the `ups` alias) and commit the new pointer.
 
 [obsidian-skills]: https://github.com/obsidianmd/obsidian-skills
 

@@ -2,4 +2,4 @@
 # shellcheck source=/dev/null
 source "$HOME/.zshrc"
 # shellcheck source=/dev/null
-. "$HOME/.cargo/env"
+[ -s "$HOME/.cargo/env" ] && . "$HOME/.cargo/env"
