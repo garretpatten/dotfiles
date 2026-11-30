@@ -5,3 +5,7 @@ node_modules
 package-lock.json
 *.min.js
 *.snap
+
+# Tool-owned lockfile: lazy.nvim rewrites it in its own compact serialization
+# on every :Lazy restore, so machines running restores stay diff-clean.
+config/nvim/lazy-lock.json
