@@ -54,11 +54,13 @@ Machines do not vendor this repo — each keeps one persistent clone at
   runtime, falling back to `~/Projects/dotfiles`.
 - **Whole-dir symlinks** (`~/.config/<app>` → the clone's `config/<app>/`) for
   apps that write no state into their config dir: `alacritty`, `btop`,
-  `fastfetch`, `githooks`, `kitty`, `lazygit`, `nvim`, `oh-my-posh`, `pip`,
-  `tmux`, `uv`, `yazi`, `zellij`, `zsh`.
+  `fastfetch`, `githooks` (personal machines only — see
+  [Work machines](#work-machines)), `kitty`, `lazygit`, `nvim`, `oh-my-posh`,
+  `pip`, `tmux`, `uv`, `yazi`, `zellij`, `zsh`.
 - **Hybrid** (real dir; selected entries symlinked into the clone) where apps
-  write runtime state: `opencode` (`AGENTS.md`, `commands`, `opencode.jsonc`,
-  `skills`, `cli.json`) and `ghostty` (a machine-local `config` entry that
+  write runtime state: `opencode` (`AGENTS.md`, `commands`,
+  `opencode.jsonc`/`opencode.work.jsonc`, `skills`, `cli.json`) and `ghostty`
+  (a machine-local `config` entry that
   `config-file`-includes `base.conf` plus `linux.conf` or `macos.conf`, with a
   `themes` symlink — Ghostty has no conditional includes, so per-OS selection
   happens at provision time).
@@ -72,12 +74,23 @@ Machines do not vendor this repo — each keeps one persistent clone at
 - **Node tooling for this repo** (Prettier, markdownlint, etc.) uses
   **`package.json` here**; run `npm ci` inside the clone.
 
+### Work machines
+
+Machines carrying the `~/.machine_work` flag file (created by provisioning,
+never by this repo) load work-only additions without forking the tree —
+pushed and pulled everywhere, applied only where the flag exists:
+
+- **`config/zsh/work.zsh`** — synced everywhere, sourced by `home/.zshrc`
+  only where the flag exists.
+- **`config/opencode/opencode.work.jsonc`** — synced everywhere; provisioning
+  links it as `~/.config/opencode/opencode.jsonc` on work machines (Fireworks
+  AI models instead of the personal opencode-go subscription).
+- **githooks stay machine-local on work machines** — company tooling/MDM
+  deploys and owns them there, so provisioning skips the `config/githooks`
+  link and never touches the global `core.hooksPath`.
+
 Machine- and work-specific overrides and secrets live in `~/.local_extras`,
 sourced by `home/.zshrc` and `home/.bashrc` when present — never in this repo.
-Reusable work-only aliases and environment variables are the one synced
-exception: they live in `config/zsh/work.zsh`, and `home/.zshrc` sources that
-file only on machines carrying the `~/.machine_work` flag file — pushed and
-pulled everywhere, loaded only on the work machine.
 
 ## CI and supply chain
 
@@ -116,7 +129,9 @@ Contribution and automation notes for agents live in [`AGENTS.md`](./AGENTS.md).
 - **Yazi** — `config/yazi/`
 - **Taskwarrior** — `taskwarrior/` (themes vendored in-repo)
 - **OpenCode** — `config/opencode/` (AI agent config; Google Workspace MCP setup
-  in [docs/opencode/README.md](./docs/opencode/README.md)). Global skills live in
+  in [docs/opencode/README.md](./docs/opencode/README.md)). Work machines link
+  the `opencode.work.jsonc` variant (see
+  [Work machines](#work-machines)). Global skills live in
   `config/opencode/skills/` (`github-audit`, `resolve-issue`, and the pinned
   [obsidian-skills] submodule). Consumers fetch the pinned skills with
   `git submodule update --init --recursive`; maintainers bump it intentionally
