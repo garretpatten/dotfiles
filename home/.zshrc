@@ -153,3 +153,8 @@ bindkey "^[[B" history-search-forward
 
 # shellcheck source=/dev/null
 [[ -f ~/.local_extras ]] && source ~/.local_extras
+
+### Work-machine additions (loaded only where ~/.machine_work exists)
+# shellcheck source=/dev/null
+[[ -f "$HOME/.machine_work" && -f "${XDG_CONFIG_HOME}/zsh/work.zsh" ]] &&
+  source "${XDG_CONFIG_HOME}/zsh/work.zsh"
