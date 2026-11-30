@@ -4,6 +4,14 @@ This directory contains shared Git hooks. They are meant to be referenced from a
 single location on your machine so every repository that uses them stays in
 sync.
 
+## Work machines with managed hooks
+
+On machines where Git hooks are deployed and managed by company tooling or MDM
+(for example a corporate `~/.githooks` set as the global `core.hooksPath`),
+skip this setup entirely: keep the managed hooks and path untouched.
+Provisioning skips the `config/githooks` link on machines carrying the
+`~/.machine_work` flag, so nothing here lands on those machines.
+
 ## Pre-commit hook
 
 The `pre-commit` hook scans staged changes with

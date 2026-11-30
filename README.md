@@ -85,6 +85,9 @@ pushed and pulled everywhere, applied only where the flag exists:
 - **`config/opencode/opencode.work.jsonc`** — synced everywhere; provisioning
   links it as `~/.config/opencode/opencode.jsonc` on work machines (Fireworks
   AI models instead of the personal opencode-go subscription).
+- **`home/.npmrc.work`** — synced everywhere; provisioning links it as
+  `~/.npmrc` on work machines (keeps the 7-day dependency cooldown while
+  excluding the corporate `@ncino/*` package scope).
 - **githooks stay machine-local on work machines** — company tooling/MDM
   deploys and owns them there, so provisioning skips the `config/githooks`
   link and never touches the global `core.hooksPath`.
