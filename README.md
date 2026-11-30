@@ -56,8 +56,8 @@ Some projects ship this repo under a nested path (for example
   No path variables need to point at the repo root.
 - **Two Git histories**: Changes land in **this** repository first. The parent then
   records the new submodule commit with **`git add <submodule-path>`** and its own
-  commit. **`git submodule update --init`** (or **`--remote`**) only fetches what
-  the parent has pinned.
+  commit. **`git submodule update --init --recursive`** fetches exactly what the
+  parent has pinned; **`--remote` unpins** and is for intentional bumps only.
 - **Parent scripts may copy a subset of `config/`**. For example, one phase might
   install terminals and another Neovim; that is not always the full **`config/`**
   tree. Setup and provisioning scripts live in the parent repository (e.g.
@@ -105,8 +105,9 @@ Contribution and automation notes for agents live in [`AGENTS.md`](./AGENTS.md).
 - **OpenCode** — `config/opencode/` (AI agent config; Google Workspace MCP setup
   in [docs/opencode/README.md](./docs/opencode/README.md)). Global skills live in
   `config/opencode/skills/` (`github-audit`, `resolve-issue`, and the pinned
-  [obsidian-skills] submodule). Update submodules (including the skills) with
-  `git submodule update --remote --recursive`, then commit the bumped pointers.
+  [obsidian-skills] submodule). Consumers fetch the pinned skills with
+  `git submodule update --init --recursive`; maintainers bump it intentionally
+  (the `ups` alias) and commit the new pointer.
 
 [obsidian-skills]: https://github.com/obsidianmd/obsidian-skills
 

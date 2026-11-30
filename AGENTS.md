@@ -111,11 +111,12 @@ tools for the file types you touched so CI does not fail on unrelated paths.
 - **`config/`** — XDG configs (Neovim, terminals, themes). Neovim Lua lives under
   `config/nvim/`; format with StyLua.
 - **`home/`** — Dotfiles synced to `$HOME` (`.zshrc`, `.bashrc`, `.tmux.conf`,
-  etc.). OS-specific zsh snippets: `home/zsh/{darwin,arch,fedora,ubuntu}.zsh`.
+  etc.). OS-specific zsh snippets: `config/zsh/{darwin,arch,fedora,ubuntu}.zsh`.
 - **`vs-code/`** — Editor settings reference (not always symlinked).
 
-`home/.zshrc` defines `DOTFILES` via `~/.dotfiles_path` and exports XDG defaults.
-Secrets belong in `~/.local_extras`, not in this repo.
+`home/.zshrc` defines `DOTFILES` by reading `~/.dotfiles_path` (fallback
+`~/Projects/dotfiles`) and exports XDG defaults. Secrets belong in
+`~/.local_extras`, not in this repo.
 
 ## Embedding as a submodule (consumers)
 

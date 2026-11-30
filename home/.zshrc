@@ -5,6 +5,15 @@ export XDG_DATA_HOME="${XDG_DATA_HOME:-$HOME/.local/share}"
 export XDG_CACHE_HOME="${XDG_CACHE_HOME:-$HOME/.cache}"
 export XDG_STATE_HOME="${XDG_STATE_HOME:-$HOME/.local/state}"
 
+### Dotfiles clone location (provisioning records it in ~/.dotfiles_path)
+if [[ -r "$HOME/.dotfiles_path" ]]; then
+  DOTFILES="$(<"$HOME/.dotfiles_path")"
+  export DOTFILES
+elif [[ -d "$HOME/Projects/dotfiles" ]]; then
+  DOTFILES="$HOME/Projects/dotfiles"
+  export DOTFILES
+fi
+
 ### Default UI theme (gruvbox; override with DOTFILES_THEME or persist in ~/.local_extras)
 export DOTFILES_THEME="${DOTFILES_THEME:-gruvbox}"
 
@@ -81,14 +90,16 @@ export PATH="$PATH:$HOME/.lmstudio/bin"
 # Proton Pass CLI
 export PATH="$HOME/.local/bin:$PATH"
 #
-# opencode CLI
-export PATH="$HOME/.opencode/bin:$PATH"
+# opencode CLI (skip on machines without it installed)
+[[ -d "$HOME/.opencode/bin" ]] && export PATH="$HOME/.opencode/bin:$PATH"
 
 ### Aliases
 #
 # Development
 alias acp='git add . && git commit -m "chore: make some updates" && git push origin'
-alias sub="git submodule init && git submodule update --remote --recursive"
+alias sub="git submodule update --init --recursive"
+# ups: intentional submodule bump (maintainer-only). Fetches upstream refs and
+# commits the new pointer; consumers stay pinned via `sub` (never --remote).
 alias ups="git submodule update --remote --recursive && git add \$(git config --file .gitmodules --get-regexp '^submodule\..*\.path$' | cut -d ' ' -f 2-) && git commit -m 'Update submodules' && git push origin"
 #
 # System
