@@ -1,0 +1,7 @@
+; Work-machine npm config — linked as ~/.npmrc on machines carrying
+; ~/.machine_work (provisioning selects this over home/.npmrc). Keeps the
+; 7-day dependency cooldown while excluding the corporate @ncino/* scope.
+allow-remote=all
+min-release-age=7
+min-release-age-exclude[]=@ncino/*
+; registry=https://npm.pkg.ncino.cloud/
