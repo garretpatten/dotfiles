@@ -2,13 +2,49 @@
 
 <!-- markdownlint-disable MD013 -->
 
-`config/opencode/` holds the global OpenCode configuration (`opencode.jsonc`),
-agent instructions (`AGENTS.md`), commands, and skills. On provisioned machines
-`~/.config/opencode` is a symlink into this tree.
+`config/opencode/` holds the global OpenCode configuration (two
+`opencode.jsonc` variants), agent instructions (`AGENTS.md`), commands,
+skills, and `cli.json`. OpenCode writes runtime state into its config
+directory, so provisioned machines keep a **real** `~/.config/opencode/`
+with selected entries symlinked into the clone — never a whole-dir symlink.
+
+## Hybrid entries
+
+Provisioning (macOS-setup-scripts) links these entries into the real
+`~/.config/opencode/` directory:
+
+| Entry            | Personal machines                          | Work machines (`~/.machine_work`)               |
+| ---------------- | ------------------------------------------ | ----------------------------------------------- |
+| `AGENTS.md`      | symlink                                    | symlink                                         |
+| `commands/`      | symlink                                    | symlink                                         |
+| `opencode.jsonc` | symlink → `config/opencode/opencode.jsonc` | symlink → `config/opencode/opencode.work.jsonc` |
+| `skills/`        | whole-dir symlink                          | real dir; each clone skill linked per-entry     |
+| `cli.json`       | symlink                                    | symlink                                         |
+
+Work machines keep a real `skills/` directory so machine-local work skills
+survive provisioning; the clone's skills are linked in individually.
+
+Machine-local state that provisioning never touches: `service.json`, the
+plugin runtime (`package.json`, `node_modules`, lockfiles), skill state
+directories, and any machine-local skills.
+
+## Config variants
+
+- **`opencode.jsonc`** — personal machines: `opencode-go` models via the
+  OpenCode subscription.
+- **`opencode.work.jsonc`** — work machines: Fireworks AI models through the
+  US-only endpoint, with the API key referenced as `{env:FIREWORKS_API_KEY}`
+  (value in `~/.local_extras`, like the Google OAuth credentials below).
+
+Selection happens at provision time, mirroring the Ghostty per-OS selection —
+OpenCode config has no includes, so the machine type picks the file. Every
+shared section (`autoupdate`, `compaction`, `lsp`, `mcp`, `permissions`,
+`subagent_depth`) is duplicated across both files and must be kept in sync;
+only `model`, `small_model`, and `providers` differ.
 
 ## MCP servers
 
-Defined under `mcp.servers` in `config/opencode/opencode.jsonc`:
+Defined under `mcp.servers` in both config variants:
 
 | Server     | Endpoint                                    | Auth         |
 | ---------- | ------------------------------------------- | ------------ |

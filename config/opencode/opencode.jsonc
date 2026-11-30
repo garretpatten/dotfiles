@@ -1,5 +1,8 @@
 {
   "$schema": "https://opencode.ai/config.json",
+  // Personal-machine config (opencode-go). The work-machine variant lives in
+  // opencode.work.jsonc; keep every shared section (autoupdate, compaction,
+  // lsp, mcp, permissions, subagent_depth) byte-identical with it.
   "autoupdate": true,
   "compaction": {
     "auto": true,
