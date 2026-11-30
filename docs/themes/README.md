@@ -3,22 +3,22 @@
 <!-- markdownlint-disable MD013 -->
 
 If you **do not change anything**, you get **Gruvbox dark hard** consistently:
-`DOTFILES_THEME` defaults in **`home/zsh/theme-env.sh`** (sourced from **`home/.zshrc`**),
+`DOTFILES_THEME` defaults in **`home/.zshrc`**,
 Neovim **`config/nvim/lua/config/theme.lua`**, Ghostty uses **`themes/gruvbox-dark-hard-contrast`**,
-Oh My Posh **`gruvbox-amro`**, Zellij **`gruvbox-dark`**, btop, tmux Gruvbox status (**`config/tmux/themes/gruvbox.conf`**),
+Oh My Posh **`gruvbox-amro`**, Zellij **`gruvbox-dark`**, btop, tmux Gruvbox status (inline in **`config/tmux/tmux.conf`**),
 Fastfetch accents, VS Code Gruvbox in **`vs-code/`**.
 
 Everforest assets stay in-repo as alternates; switch only when you want to.
 
 Everything below assumes you might override **`DOTFILES_THEME`** or individual app configs.
 
-| Control                 | Values                    | Effect                |
-| ----------------------- | ------------------------- | --------------------- |
-| `home/zsh/theme-env.sh` | `gruvbox` or `everforest` | Sets `DOTFILES_THEME` |
+| Control                               | Values                    | Effect                |
+| ------------------------------------- | ------------------------- | --------------------- |
+| `DOTFILES_THEME` in **`home/.zshrc`** | `gruvbox` or `everforest` | Sets `DOTFILES_THEME` |
 
-- **Oh My Posh**: **`home/zsh/oh-my-posh-theme.zsh`** (sourced from **`home/zsh/{darwin,arch,fedora,ubuntu}.zsh`**) picks `config/oh-my-posh/themes/{gruvbox,everforest}-amro.omp.json`.
-- **zsh-syntax-highlighting**: optional **`home/zsh/themes/<theme>-syntax.zsh`** — not wired by default; Gruvbox colors are set inline in **`home/.zshrc`**.
-- **Tmux**: **`home/.tmux.conf`** sources **`~/.config/tmux/includes/base.conf`**, which loads **`~/.config/tmux/themes/gruvbox.conf`**. Symlink **`config/tmux/`** to **`~/.config/tmux/`**.
+- **Oh My Posh**: **`config/zsh/oh-my-posh-theme.zsh`** (sourced from **`home/.zshrc`**) picks `config/oh-my-posh/themes/{gruvbox,everforest}-amro.omp.json`.
+- **zsh-syntax-highlighting**: **`config/zsh/themes/<theme>-syntax.zsh`**, selected by `DOTFILES_THEME` in **`home/.zshrc`**.
+- **Tmux**: **`~/.config/tmux/tmux.conf`** (self-contained: bindings, mouse, inline Gruvbox status, TPM) read via the **`config/tmux/`** symlink.
   Per-session override: `DOTFILES_THEME=everforest zsh`  
   Machine-only override (no git edits): add `export DOTFILES_THEME=everforest` to `~/.local_extras`.
 
@@ -32,14 +32,12 @@ Edit **`config/nvim/lua/config/theme.lua`**: return `"gruvbox"` or `"everforest"
 
 On macOS, **Ghostty** maps two-finger scroll to **arrow keys** when the app is in the **alternate screen** and the running program has **not** enabled mouse reporting (see [Ghostty discussion #4617](https://github.com/orgs/ghostty-org/discussions/4617)). **zsh** often binds `^[[A` / `^[[B` to **history search**, so scrolling feels like “command history” instead of **scrollback**.
 
-**Fix (used here):** `set -g mouse on` in tmux (`config/tmux/includes/base.conf`) so tmux captures wheel events. Reload: `prefix` + `r`.
+**Fix (used here):** `set -g mouse on` in tmux (**`config/tmux/tmux.conf`**) so tmux captures wheel events. Reload: `prefix` + `r`.
 
 ### Theme files
 
-Primary **`config/ghostty/config`** sets **`theme = gruvbox-dark-hard-contrast`** (palette **`themes/gruvbox-dark-hard-contrast`**).
-Optional snippets **`theme-gruvbox.inc`**, **`theme-everforest.inc`**, and **`core.inc`** duplicate settings for alternate split layouts — the single-file **`config`** in this repo is canonical.
-
-Symlink **`config/ghostty/`** to **`~/.config/ghostty/`**.
+**`config/ghostty/base.conf`** sets **`theme = gruvbox-dark-hard-contrast`** (palette **`themes/gruvbox-dark-hard-contrast`**).
+Machines keep a real **`~/.config/ghostty/`** dir whose `config` entry `config-file`-includes **`base.conf`** plus the OS variant (**`linux.conf`** / **`macos.conf`**), with a **`themes`** symlink to the clone — Ghostty has no conditional includes, so per-OS selection happens at provision time.
 
 ## btop
 
@@ -48,8 +46,7 @@ Symlink **`config/ghostty/`** to **`~/.config/ghostty/`**.
 
 ## fastfetch
 
-- Active: `config/fastfetch/config.jsonc` (Gruvbox logo colors by default).
-- Full alternates: `config/fastfetch/variants/gruvbox.jsonc`, `variants/everforest.jsonc` — copy one over `config.jsonc` to switch.
+- Active: `config/fastfetch/config.jsonc` (OS-agnostic — the builtin logo auto-selects per distro; Gruvbox accent colors).
 
 ## Oh My Posh JSON
 
@@ -62,5 +59,4 @@ jq -e . < config/oh-my-posh/themes/everforest-amro.omp.json
 
 ## Tmux layout
 
-- **`config/tmux/includes/base.conf`** — bindings, mouse (**`mouse on`** for Ghostty scroll — see **Ghostty** above), TPM.
-- **`config/tmux/themes/gruvbox.conf`** / **`everforest.conf`** — status line colors only.
+- **`config/tmux/tmux.conf`** — self-contained and canonical: bindings, mouse (**`mouse on`** for Ghostty scroll — see **Ghostty** above), inline Gruvbox status theme, resurrect + continuum via TPM.
