@@ -112,7 +112,9 @@ tools for the file types you touched so CI does not fail on unrelated paths.
   `config/nvim/`; format with StyLua.
 - **`home/`** — Dotfiles linked per file into `$HOME` (`.zshrc`, `.bashrc`,
   `.zshenv`, `.vimrc`, etc.). OS-specific zsh snippets:
-  `config/zsh/{darwin,arch,fedora,ubuntu}.zsh`.
+  `config/zsh/{darwin,arch,fedora,ubuntu}.zsh`; work-only additions:
+  `config/zsh/work.zsh`, sourced by `home/.zshrc` only where
+  `~/.machine_work` exists.
 - **`vs-code/`** — Editor settings reference (not always symlinked).
 
 `home/.zshrc` defines `DOTFILES` by reading `~/.dotfiles_path` (fallback

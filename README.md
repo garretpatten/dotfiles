@@ -72,8 +72,12 @@ Machines do not vendor this repo — each keeps one persistent clone at
 - **Node tooling for this repo** (Prettier, markdownlint, etc.) uses
   **`package.json` here**; run `npm ci` inside the clone.
 
-Machine- or work-specific settings live in `~/.local_extras`, sourced by
-`home/.zshrc` and `home/.bashrc` when present — never in this repo.
+Machine- and work-specific overrides and secrets live in `~/.local_extras`,
+sourced by `home/.zshrc` and `home/.bashrc` when present — never in this repo.
+Reusable work-only aliases and environment variables are the one synced
+exception: they live in `config/zsh/work.zsh`, and `home/.zshrc` sources that
+file only on machines carrying the `~/.machine_work` flag file — pushed and
+pulled everywhere, loaded only on the work machine.
 
 ## CI and supply chain
 
