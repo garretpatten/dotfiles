@@ -1,6 +1,6 @@
 ---
 name: github-audit
-description: "Audit all garretpatten repositories against the canonical standards in garretpatten/github-standards and report numbered findings with optional confirmed fixes via signed direct commits. Use for compliance reviews covering Dependabot, CI, rulesets, CODEOWNERS, LICENSE, SECURITY.md, CONTRIBUTING.md, permissions, pinning, and metadata."
+description: 'Audit all garretpatten repositories against the canonical standards in garretpatten/github-standards and report numbered findings with optional confirmed fixes via signed direct commits. Use for compliance reviews covering Dependabot, CI, rulesets, CODEOWNERS, LICENSE, SECURITY.md, CONTRIBUTING.md, permissions, pinning, and metadata.'
 metadata:
   type: workflow
   lifecycle: active
@@ -8,7 +8,9 @@ metadata:
 
 # github-audit — Standards Compliance Audit
 
-Audit every owned repository under `garretpatten` (exclude `m11s`) against the canonical standards defined in https://github.com/garretpatten/github-standards. Produce a numbered findings report. Offer the user the option to fix one, a few, or all confirmed findings via signed direct commits to the default branch (admin bypass).
+Audit every owned repository under `garretpatten` (exclude `m11s`) against the
+canonical standards defined in <https://github.com/garretpatten/github-standards>.
+Produce a numbered findings report. Offer the user the option to fix one, a few, or all confirmed findings via signed direct commits to the default branch (admin bypass).
 
 ## Source of Truth
 
@@ -37,9 +39,11 @@ Load and follow the markdown files in `garretpatten/github-standards` (README.md
 ## Audit Workflow
 
 1. List all owned repos:
+
    ```bash
    gh api user/repos --paginate --jq '.[] | select(.owner.login=="garretpatten") | .name'
    ```
+
    Exclude `m11s`. Record visibility.
 
 2. For each repository (including `github-standards`), verify against the standards files using `gh api` / file content checks as described in verification.md:
