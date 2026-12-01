@@ -9,3 +9,6 @@ package-lock.json
 # Tool-owned lockfile: lazy.nvim rewrites it in its own compact serialization
 # on every :Lazy restore, so machines running restores stay diff-clean.
 config/nvim/lazy-lock.json
+
+# Vendored submodule: upstream content must not be reformatted in this tree.
+config/opencode/skills/obsidian-skills/

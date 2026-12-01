@@ -35,5 +35,6 @@ You are resolving GitHub Issue **$ARGUMENTS** in the currently checked out repos
    - The PR body must be succinct and readable at a glance:
      - One sentence stating what changed and why.
      - A short bullet list of the key changes.
-     - A "Closes #<number>" line on its own so merging the PR automatically closes the issue.
+     - A "Closes #$ARGUMENTS" line on its own so merging the PR automatically
+       closes the issue.
    - Output the PR URL to the user.
