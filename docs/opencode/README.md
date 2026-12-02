@@ -52,9 +52,10 @@ Defined under `mcp.servers` in both config variants:
 | `people`   | `https://people.googleapis.com/mcp/v1`      | Google OAuth |
 | `tasks`    | `https://tasksmcp.googleapis.com/mcp/v1`    | Google OAuth |
 | `notion`   | `https://mcp.notion.com/mcp`                | Notion OAuth |
+| `github`   | `https://api.githubcopilot.com/mcp/`        | GitHub PAT   |
 
-Google and Notion host these servers; nothing runs locally. The `permissions`
-list allows read tools and asks before writes.
+Google, GitHub, and Notion host these servers; nothing runs locally. The
+`permissions` list allows read tools and asks before writes.
 
 ## Google OAuth credentials
 
@@ -88,3 +89,42 @@ If Google returns `401: invalid_client` during sign-in, the running OpenCode
 service was started without the variables: run
 `source ~/.local_extras && opencode service restart` from a shell that has
 them, then retry the sign-in.
+
+## GitHub personal access token
+
+The `github` server is GitHub's official remote MCP server. It authenticates
+with a personal access token rather than OAuth, so the config sets `oauth` to
+`false` and passes the token as a header — there is no `/mcps` sign-in step:
+
+```jsonc
+"headers": {
+  "Authorization": "Bearer {env:GITHUB_PERSONAL_ACCESS_TOKEN}",
+},
+```
+
+One-time setup on a new machine:
+
+1. Create a token at <https://github.com/settings/personal-access-tokens/new>.
+   For the default toolsets (`context`, `repos`, `issues`, `pull_requests`,
+   `users`) a fine-grained token with **Contents**, **Issues**, and
+   **Pull requests** set to read/write plus **Metadata** read on the
+   repositories to expose is enough; a classic token with the `repo` scope
+   also works. Additional toolsets (`actions`, `code_security`, `dependabot`,
+   …) require additional permissions.
+2. Add the token to `~/.local_extras` (sourced by `home/.zshrc` and
+   `home/.bashrc`; never committed):
+
+   ```sh
+   export GITHUB_PERSONAL_ACCESS_TOKEN="github_pat_…"
+   ```
+
+3. Restart OpenCode so the background service inherits the variable
+   (`source ~/.local_extras && opencode service restart`) and check that
+   `github` shows `connected` in `opencode mcp list`.
+
+The server registers a large number of tools. To keep prompts small, add an
+`X-MCP-Toolsets` header listing only the toolsets you need, for example
+`"X-MCP-Toolsets": "context,repos,issues,pull_requests"`. The `permissions`
+list asks before every GitHub tool except `get_*`, `list_*`, `search_*`,
+`find_*`, and `compare_*` reads; if GitHub tools return `401 Unauthorized`,
+check the token with `opencode mcp debug github`.

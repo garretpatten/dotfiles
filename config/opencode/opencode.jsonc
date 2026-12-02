@@ -44,6 +44,15 @@
           "callback_port": 19876,
         },
       },
+      "github": {
+        "type": "remote",
+        "url": "https://api.githubcopilot.com/mcp/",
+        // PAT auth instead of OAuth discovery; token lives in ~/.local_extras.
+        "oauth": false,
+        "headers": {
+          "Authorization": "Bearer {env:GITHUB_PERSONAL_ACCESS_TOKEN}",
+        },
+      },
       "notion": {
         "type": "remote",
         "url": "https://mcp.notion.com/mcp",
@@ -98,6 +107,15 @@
     { "action": "tasks_uncomplete_task", "resource": "*", "effect": "ask" },
     { "action": "tasks_delete_task", "resource": "*", "effect": "ask" },
     { "action": "tasks_undelete_task", "resource": "*", "effect": "ask" },
+    // GitHub MCP (official remote server): same split — allow read-only
+    // tools, ask before writes. Last matching rule wins, so the prefix
+    // allows after the broad ask cover get/list/search/find/compare reads.
+    { "action": "github_*", "resource": "*", "effect": "ask" },
+    { "action": "github_get_*", "resource": "*", "effect": "allow" },
+    { "action": "github_list_*", "resource": "*", "effect": "allow" },
+    { "action": "github_search_*", "resource": "*", "effect": "allow" },
+    { "action": "github_find_*", "resource": "*", "effect": "allow" },
+    { "action": "github_compare_*", "resource": "*", "effect": "allow" },
     // Shell: allow by default, ask before destructive or install commands.
     { "action": "shell", "resource": "*", "effect": "allow" },
     { "action": "shell", "resource": "git push *", "effect": "ask" },
