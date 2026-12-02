@@ -1,0 +1,37 @@
+# EditorConfig — https://editorconfig.org
+# Universal text hygiene for every file; shell-specific indent rules live in
+# the shell section below so they reach shfmt (quality-checks runs `shfmt -d`
+# with no flags, and shfmt reads this file) without imposing multiple-of-2
+# indentation on formats that legitimately use other widths (e.g. the
+# 3-space continuations Prettier emits for markdown ordered lists, and the
+# tab-indented git-config style of .gitmodules).
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+trim_trailing_whitespace = true
+
+# Markdown: trailing double spaces are hard line breaks (markdownlint MD009
+# br_spaces), so they must not be trimmed.
+[*.md]
+trim_trailing_whitespace = false
+
+# Shell scripts (the extensions quality-checks detects). switch_case_indent
+# keeps case patterns indented, matching the existing shell style.
+[*.{sh,bash,zsh}]
+indent_style = space
+indent_size = 2
+switch_case_indent = true
+
+# Extensionless shebang scripts that quality-checks also detects.
+[config/githooks/pre-commit]
+indent_style = space
+indent_size = 2
+switch_case_indent = true
+
+[system/apt-cooldown/apt-cooldown-snapshot]
+indent_style = space
+indent_size = 2
+switch_case_indent = true
