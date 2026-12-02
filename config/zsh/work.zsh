@@ -10,7 +10,7 @@ export DOTFILES_WORK_ZSH_LOADED=1
 ### node's bundled CA store — required for npm/tsx/opencode on the work
 ### network). The cert file itself is machine-local.
 if [[ -f "$HOME/.npm-certs/zscaler-certs.pem" ]]; then
-  export NODE_EXTRA_CA_CERTS="$HOME/.npm-certs/zscaler-certs.pem"
+	export NODE_EXTRA_CA_CERTS="$HOME/.npm-certs/zscaler-certs.pem"
 fi
 
 ### Encrypted work-notes backup (the age recipient below is a public key)
