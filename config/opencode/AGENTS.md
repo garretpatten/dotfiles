@@ -39,3 +39,16 @@ If Google sign-in fails with `401: invalid_client`, the running OpenCode service
 was started without those variables: run `source ~/.local_extras && opencode
 service restart` from a shell that has them, then retry `/mcps` sign-in. Never
 write literal credentials into any file in this repository.
+
+## OpenCode MCP: GitHub PAT via environment
+
+The `github` MCP server (GitHub's official remote server) authenticates with a
+personal access token referenced as `{env:GITHUB_PERSONAL_ACCESS_TOKEN}`. The
+value lives in `~/.local_extras` like the Google OAuth credentials above —
+never committed here. See `docs/opencode/README.md` for token scopes and
+one-time setup.
+
+If GitHub tools fail with `401 Unauthorized`, the running OpenCode service was
+started without the variable (or the token is invalid or expired): run
+`source ~/.local_extras && opencode service restart` from a shell that has it,
+then retry. Never write literal credentials into any file in this repository.

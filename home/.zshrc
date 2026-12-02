@@ -133,10 +133,22 @@ _nvm_lazy_load() {
   # shellcheck disable=SC1091
   [ -s "$NVM_DIR/bash_completion" ] && \. "$NVM_DIR/bash_completion"
 }
-nvm()  { _nvm_lazy_load; nvm  "$@"; }
-node() { _nvm_lazy_load; node "$@"; }
-npm()  { _nvm_lazy_load; npm  "$@"; }
-npx()  { _nvm_lazy_load; npx  "$@"; }
+nvm() {
+  _nvm_lazy_load
+  nvm "$@"
+}
+node() {
+  _nvm_lazy_load
+  node "$@"
+}
+npm() {
+  _nvm_lazy_load
+  npm "$@"
+}
+npx() {
+  _nvm_lazy_load
+  npx "$@"
+}
 
 ### History
 #
