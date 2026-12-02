@@ -18,9 +18,12 @@ trim_trailing_whitespace = true
 [*.md]
 trim_trailing_whitespace = false
 
-# Shell scripts (the extensions quality-checks detects). switch_case_indent
-# keeps case patterns indented, matching the existing shell style.
-[*.{sh,bash,zsh}]
+# Shell files — the extensions quality-checks detects, plus the home/ shell
+# rc files (no shebang, so CI never shfmt-checks them; covered so manual
+# shfmt runs use the same 2-space style instead of tab defaults).
+# switch_case_indent keeps case patterns indented, matching existing style.
+# home/.vimrc is deliberately not covered — it is Vim script, not shell.
+[*.{sh,bash,zsh,zshrc,bashrc,zshenv}]
 indent_style = space
 indent_size = 2
 switch_case_indent = true
