@@ -1,14 +1,20 @@
 vim.g.mapleader = " "
 vim.g.maplocalleader = " "
 
--- Ensure Homebrew Ruby gems (e.g. solargraph) are visible to Mason regardless
--- of how Neovim was launched (GUI, tmux, etc. may not source ~/.zshrc).
-vim.env.PATH = "/opt/homebrew/opt/ruby/bin:/opt/homebrew/lib/ruby/gems/4.0.0/bin:" .. vim.env.PATH
+-- Ensure Homebrew Ruby (e.g. solargraph) is visible to Mason regardless of
+-- how Neovim was launched (GUI, tmux, etc. may not source ~/.zshrc). Guarded
+-- so non-Homebrew machines are unaffected; gem bin directories are globbed so
+-- Ruby upgrades do not silently invalidate the path.
+if vim.fn.isdirectory("/opt/homebrew/opt/ruby/bin") == 1 then
+  local ruby_path = { "/opt/homebrew/opt/ruby/bin" }
+  vim.list_extend(ruby_path, vim.fn.glob("/opt/homebrew/lib/ruby/gems/*/bin", false, true))
+  vim.env.PATH = table.concat(ruby_path, ":") .. ":" .. vim.env.PATH
+end
 
 require("config")
 
 local lazypath = vim.fn.stdpath("data") .. "/lazy/lazy.nvim"
-if not vim.loop.fs_stat(lazypath) then
+if not (vim.uv or vim.loop).fs_stat(lazypath) then
   local out = vim.fn.system({
     "git",
     "clone",

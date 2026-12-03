@@ -18,17 +18,17 @@ The `pre-commit` hook scans staged changes with
 [betterleaks](https://betterleaks.com) for verified secrets. If a verified
 secret is found, the commit is blocked and the affected file path is printed.
 
-The hook is intentionally defensive:
+The hook never installs anything: betterleaks is provisioned by the
+`*-setup-scripts` repositories (`dnf`, `yay`, Homebrew, or `go` on Unix;
+`winget` on Windows). Its behavior is:
 
-- If betterleaks is missing, it tries to install it via `dnf`, `yay`, `brew`,
-  or `go install`, or on Windows via `winget`.
-- If no supported package manager is available, or the install fails, the hook
-  passes with a warning instead of blocking the commit.
+- If betterleaks is missing, the commit fails with install instructions. Set
+  `DOTFILES_SKIP_SECRET_SCAN=1` to skip the scan explicitly.
 - If betterleaks errors for any reason other than finding a verified secret,
   the hook passes and prints the error output.
 
 On Windows Git Bash, MSYS, or Cygwin, the bash `pre-commit` hook delegates to
-`pre-commit.ps1`, which installs and runs betterleaks via PowerShell and winget.
+`pre-commit.ps1`, which runs betterleaks via PowerShell with the same rules.
 
 ## Where to place the hook
 
