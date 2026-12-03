@@ -55,7 +55,10 @@ Defined under `mcp.servers` in both config variants:
 | `github`   | `https://api.githubcopilot.com/mcp/`        | GitHub PAT   |
 
 Google, GitHub, and Notion host these servers; nothing runs locally. The
-`permissions` list allows read tools and asks before writes.
+`permissions` list allows read tools and asks before writes. Shell commands
+are allowed by default, with explicit never-prompt carve-outs for git
+staging/commits and reads, the lint/format stack, and read-only inspection;
+pushes, package installs, and destructive commands still ask.
 
 ## Google OAuth credentials
 
