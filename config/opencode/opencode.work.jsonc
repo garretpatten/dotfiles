@@ -112,14 +112,20 @@
     { "action": "tasks_delete_task", "resource": "*", "effect": "ask" },
     { "action": "tasks_undelete_task", "resource": "*", "effect": "ask" },
     // GitHub MCP (official remote server): same split — allow read-only
-    // tools, ask before writes. Last matching rule wins, so the prefix
-    // allows after the broad ask cover get/list/search/find/compare reads.
+    // tools, ask before writes. Last matching rule wins, so the allows
+    // after the broad ask cover every registered read tool: get/list/
+    // search/find/compare prefixes, github_*_read (issue_read,
+    // pull_request_read), github_ui_get, and run_secret_scanning (a
+    // scan, writes nothing).
     { "action": "github_*", "resource": "*", "effect": "ask" },
     { "action": "github_get_*", "resource": "*", "effect": "allow" },
     { "action": "github_list_*", "resource": "*", "effect": "allow" },
     { "action": "github_search_*", "resource": "*", "effect": "allow" },
     { "action": "github_find_*", "resource": "*", "effect": "allow" },
     { "action": "github_compare_*", "resource": "*", "effect": "allow" },
+    { "action": "github_*_read", "resource": "*", "effect": "allow" },
+    { "action": "github_ui_get", "resource": "*", "effect": "allow" },
+    { "action": "github_run_secret_scanning", "resource": "*", "effect": "allow" },
     // Shell: allow by default, ask before destructive or install commands.
     { "action": "shell", "resource": "*", "effect": "allow" },
     { "action": "shell", "resource": "git push *", "effect": "ask" },
