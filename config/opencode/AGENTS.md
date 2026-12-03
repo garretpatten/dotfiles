@@ -36,8 +36,12 @@ OAuth credentials referenced as `{env:GOOGLE_OAUTH_CLIENT_ID}` and
 by the user's shells; never committed here). See `docs/opencode/README.md`.
 
 If Google sign-in fails with `401: invalid_client`, the running OpenCode service
-was started without those variables: run `source ~/.local_extras && opencode
-service restart` from a shell that has them, then retry `/mcps` sign-in. Never
+was started without those variables. The service does not inherit the calling
+shell and `opencode service restart` does not inject them: persist the variables
+with `opencode service set env GOOGLE_OAUTH_CLIENT_ID/SECRET …` and run
+`opencode service start` (see `docs/opencode/README.md`), then retry `/mcps`
+sign-in. Run `service set` from a normal terminal, not inside an OpenCode
+session — it stops the service, which aborts in-flight session commands. Never
 write literal credentials into any file in this repository.
 
 ## OpenCode MCP: GitHub PAT via environment
@@ -48,7 +52,12 @@ value lives in `~/.local_extras` like the Google OAuth credentials above —
 never committed here. See `docs/opencode/README.md` for token scopes and
 one-time setup.
 
-If GitHub tools fail with `401 Unauthorized`, the running OpenCode service was
-started without the variable (or the token is invalid or expired): run
-`source ~/.local_extras && opencode service restart` from a shell that has it,
-then retry. Never write literal credentials into any file in this repository.
+If GitHub tools fail, check `opencode mcp list` — the server uses header auth,
+so it never appears in `opencode mcp auth`. `400 Authorization header is badly
+formatted` means the running service is missing the variable: persist it with
+`opencode service set env GITHUB_PERSONAL_ACCESS_TOKEN …` and run `opencode
+service start`. `401 Unauthorized` means the token is invalid or expired:
+recreate it and set it again. Run `service set` from a normal terminal, not
+inside an OpenCode session — it stops the service, which aborts in-flight
+session commands. Never write literal credentials into any file in this
+repository.

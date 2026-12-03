@@ -81,14 +81,23 @@ One-time setup on a new machine:
    export GOOGLE_OAUTH_CLIENT_SECRET="GOCSPX-…"
    ```
 
-3. Restart OpenCode so the background service inherits the variables, then run
-   `/mcps` in the TUI and sign in to `calendar`, `people`, and `tasks`. Tokens
-   live in OpenCode's local credential store, not in this repo.
+3. Persist the credentials in the OpenCode service config — the background
+   service is a separate process that does not inherit the login shell, and
+   `opencode service restart` does not inject the variables — then run
+   `/mcps` in the TUI and sign in to `calendar`, `people`, and `tasks`.
+   Tokens live in OpenCode's local credential store, not in this repo:
+
+   ```sh
+   source ~/.local_extras
+   opencode service set env GOOGLE_OAUTH_CLIENT_ID "$GOOGLE_OAUTH_CLIENT_ID"
+   opencode service set env GOOGLE_OAUTH_CLIENT_SECRET "$GOOGLE_OAUTH_CLIENT_SECRET"
+   opencode service start
+   ```
 
 If Google returns `401: invalid_client` during sign-in, the running OpenCode
-service was started without the variables: run
-`source ~/.local_extras && opencode service restart` from a shell that has
-them, then retry the sign-in.
+service was started without those variables, and a plain restart will not fix
+it: re-run the `opencode service set env` commands from step 3, then
+`opencode service start`, and retry the sign-in.
 
 ## GitHub personal access token
 
@@ -118,13 +127,34 @@ One-time setup on a new machine:
    export GITHUB_PERSONAL_ACCESS_TOKEN="github_pat_…"
    ```
 
-3. Restart OpenCode so the background service inherits the variable
-   (`source ~/.local_extras && opencode service restart`) and check that
-   `github` shows `connected` in `opencode mcp list`.
+3. Persist the token in the OpenCode service config — the background service
+   is a separate process that does not inherit the login shell, and
+   `opencode service restart` does not inject the variable — and check that
+   `github` shows `connected` in `opencode mcp list` (the server uses header
+   auth, so it never appears in `opencode mcp auth`, which lists OAuth
+   servers only):
+
+   ```sh
+   source ~/.local_extras
+   opencode service set env GITHUB_PERSONAL_ACCESS_TOKEN "$GITHUB_PERSONAL_ACCESS_TOKEN"
+   opencode service start
+   ```
+
+   `service set` stops the background service (open sessions reconnect
+   afterwards), so run it from a normal terminal rather than from inside an
+   OpenCode session, where stopping the service aborts the command before it
+   writes the config. The value persists in `~/.config/opencode/service.json`
+   (machine-local state that provisioning never touches), so every future
+   service start has it — reboots and auto-restarts included.
 
 The server registers a large number of tools. To keep prompts small, add an
 `X-MCP-Toolsets` header listing only the toolsets you need, for example
 `"X-MCP-Toolsets": "context,repos,issues,pull_requests"`. The `permissions`
 list asks before every GitHub tool except `get_*`, `list_*`, `search_*`,
-`find_*`, and `compare_*` reads; if GitHub tools return `401 Unauthorized`,
-check the token with `opencode mcp debug github`.
+`find_*`, and `compare_*` reads. If `opencode mcp list` shows the server
+failed: `400 Authorization header is badly formatted` means the service is
+missing the variable (re-run step 3), and `401 Unauthorized` means the token
+is invalid or expired (recreate it, update `~/.local_extras`, and re-run
+step 3). `opencode service set` logs its arguments, so the token also appears
+in `~/.local/share/opencode/log/opencode.log` — machine-local, like
+`~/.local_extras` itself.
