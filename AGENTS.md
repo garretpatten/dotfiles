@@ -167,4 +167,4 @@ release.
 If the user’s environment sources this repo’s `home/.zshrc`:
 
 - `mdlint` — markdownlint-cli2 on Markdown
-- `prettier` — `npx prettier --write .` (prefer `--check` before opening a PR)
+- `prettier-fix` — `npx prettier --write .` (prefer `npx prettier --check .` before opening a PR)

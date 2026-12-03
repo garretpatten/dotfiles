@@ -112,14 +112,20 @@
     { "action": "tasks_delete_task", "resource": "*", "effect": "ask" },
     { "action": "tasks_undelete_task", "resource": "*", "effect": "ask" },
     // GitHub MCP (official remote server): same split — allow read-only
-    // tools, ask before writes. Last matching rule wins, so the prefix
-    // allows after the broad ask cover get/list/search/find/compare reads.
+    // tools, ask before writes. Last matching rule wins, so the allows
+    // after the broad ask cover every registered read tool: get/list/
+    // search/find/compare prefixes, github_*_read (issue_read,
+    // pull_request_read), github_ui_get, and run_secret_scanning (a
+    // scan, writes nothing).
     { "action": "github_*", "resource": "*", "effect": "ask" },
     { "action": "github_get_*", "resource": "*", "effect": "allow" },
     { "action": "github_list_*", "resource": "*", "effect": "allow" },
     { "action": "github_search_*", "resource": "*", "effect": "allow" },
     { "action": "github_find_*", "resource": "*", "effect": "allow" },
     { "action": "github_compare_*", "resource": "*", "effect": "allow" },
+    { "action": "github_*_read", "resource": "*", "effect": "allow" },
+    { "action": "github_ui_get", "resource": "*", "effect": "allow" },
+    { "action": "github_run_secret_scanning", "resource": "*", "effect": "allow" },
     // Shell: allow by default, ask before destructive or install commands.
     { "action": "shell", "resource": "*", "effect": "allow" },
     { "action": "shell", "resource": "git push *", "effect": "ask" },
@@ -163,6 +169,48 @@
     { "action": "shell", "resource": "reboot *", "effect": "ask" },
     { "action": "shell", "resource": "poweroff *", "effect": "ask" },
     { "action": "shell", "resource": "halt *", "effect": "ask" },
+    // Routine development commands — never prompt: git staging/commits and
+    // reads, the lint/format stack, and read-only inspection helpers. These
+    // follow the ask rules above (last matching rule wins) so they stay
+    // allowed even if the ask list grows; a trailing " *" also matches the
+    // bare command.
+    { "action": "shell", "resource": "git add *", "effect": "allow" },
+    { "action": "shell", "resource": "git commit *", "effect": "allow" },
+    { "action": "shell", "resource": "git status *", "effect": "allow" },
+    { "action": "shell", "resource": "git diff *", "effect": "allow" },
+    { "action": "shell", "resource": "git log *", "effect": "allow" },
+    { "action": "shell", "resource": "git show *", "effect": "allow" },
+    { "action": "shell", "resource": "shellcheck *", "effect": "allow" },
+    { "action": "shell", "resource": "shfmt *", "effect": "allow" },
+    { "action": "shell", "resource": "stylua *", "effect": "allow" },
+    { "action": "shell", "resource": "yamllint *", "effect": "allow" },
+    { "action": "shell", "resource": "actionlint *", "effect": "allow" },
+    { "action": "shell", "resource": "taplo *", "effect": "allow" },
+    { "action": "shell", "resource": "jq *", "effect": "allow" },
+    { "action": "shell", "resource": "ruff *", "effect": "allow" },
+    { "action": "shell", "resource": "hadolint *", "effect": "allow" },
+    { "action": "shell", "resource": "npx prettier *", "effect": "allow" },
+    { "action": "shell", "resource": "npx markdownlint-cli2 *", "effect": "allow" },
+    { "action": "shell", "resource": "npx eslint *", "effect": "allow" },
+    { "action": "shell", "resource": "grep *", "effect": "allow" },
+    { "action": "shell", "resource": "rg *", "effect": "allow" },
+    { "action": "shell", "resource": "find *", "effect": "allow" },
+    { "action": "shell", "resource": "ls *", "effect": "allow" },
+    { "action": "shell", "resource": "cat *", "effect": "allow" },
+    { "action": "shell", "resource": "head *", "effect": "allow" },
+    { "action": "shell", "resource": "tail *", "effect": "allow" },
+    { "action": "shell", "resource": "wc *", "effect": "allow" },
+    { "action": "shell", "resource": "stat *", "effect": "allow" },
+    { "action": "shell", "resource": "file *", "effect": "allow" },
+    { "action": "shell", "resource": "diff *", "effect": "allow" },
+    { "action": "shell", "resource": "du *", "effect": "allow" },
+    { "action": "shell", "resource": "which *", "effect": "allow" },
+    { "action": "shell", "resource": "command *", "effect": "allow" },
+    { "action": "shell", "resource": "pwd", "effect": "allow" },
+    { "action": "shell", "resource": "echo *", "effect": "allow" },
+    { "action": "shell", "resource": "sort *", "effect": "allow" },
+    { "action": "shell", "resource": "uniq *", "effect": "allow" },
+    { "action": "shell", "resource": "cut *", "effect": "allow" },
     { "action": "edit", "resource": "*", "effect": "allow" },
     { "action": "external_directory", "resource": "*", "effect": "allow" },
     { "action": "glob", "resource": "*", "effect": "allow" },

@@ -1,31 +1,23 @@
 #Requires -Version 7
 # Pre-commit hook: scan staged changes with betterleaks for verified secrets.
-# Installs betterleaks via winget when missing. Passes through gracefully
-# when winget is unavailable or betterleaks encounters an execution error.
+# betterleaks is provisioned by the setup scripts (winget on Windows) — never
+# installed from this hook. A missing betterleaks fails the commit; set
+# DOTFILES_SKIP_SECRET_SCAN=1 to skip the scan explicitly.
 
 function Test-Command([string]$Name) {
   $null -ne (Get-Command $Name -ErrorAction SilentlyContinue)
 }
 
+if ($env:DOTFILES_SKIP_SECRET_SCAN -eq "1") {
+  Write-Host "Pre-commit hook: DOTFILES_SKIP_SECRET_SCAN=1 set; skipping secret scan."
+  exit 0
+}
+
 if (-not (Test-Command betterleaks)) {
-  if (-not (Test-Command winget)) {
-    Write-Host "Warning: betterleaks is not installed and winget was not found. Skipping scan."
-    exit 0
-  }
-
-  Write-Host "Pre-commit hook: installing betterleaks via winget..."
-  winget install --id Betterleaks.Betterleaks --silent --accept-package-agreements --accept-source-agreements
-  if ($LASTEXITCODE -ne 0) {
-    Write-Host "Warning: winget installation of betterleaks did not work as intended."
-    exit 0
-  }
-
-  # Refresh PATH from environment variables in case winget added betterleaks.
-  $env:Path = [Environment]::GetEnvironmentVariable("Path", "Machine") + ";" + [Environment]::GetEnvironmentVariable("Path", "User")
-  if (-not (Test-Command betterleaks)) {
-    Write-Host "Warning: betterleaks was installed but could not be found in PATH. Skipping scan."
-    exit 0
-  }
+  Write-Host "Pre-commit hook failed: betterleaks is not installed."
+  Write-Host "Provision it with the setup scripts, or install it via winget (winget install --id Betterleaks.Betterleaks)."
+  Write-Host "To skip the scan explicitly, set DOTFILES_SKIP_SECRET_SCAN=1."
+  exit 1
 }
 
 $reportFile = [System.IO.Path]::GetTempFileName()

@@ -1,9 +1,10 @@
 #!/bin/bash
 # Pre-commit hook: scan staged changes with betterleaks for verified secrets.
-# Installs betterleaks via dnf, yay, Homebrew, or go when missing. On Windows
-# Git Bash/MSYS/Cygwin it delegates to the PowerShell implementation. Passes
-# through gracefully when no supported package manager is available or when
-# betterleaks encounters an execution error.
+# betterleaks is provisioned by the *-setup-scripts repositories (dnf, yay,
+# Homebrew, or go on Unix; winget on Windows) — never installed from this
+# hook. A missing betterleaks fails the commit; set DOTFILES_SKIP_SECRET_SCAN=1
+# to skip the scan explicitly. On Windows Git Bash/MSYS/Cygwin the bash hook
+# delegates to the PowerShell implementation.
 
 # On Windows Git Bash/MSYS/Cygwin, delegate to the PowerShell implementation.
 case "$(uname -s)" in
@@ -18,44 +19,18 @@ esac
 
 set -u
 
-if ! command -v betterleaks >/dev/null 2>&1; then
-  if dnf --version >/dev/null 2>&1; then
-    echo "Pre-commit hook: installing betterleaks via dnf..."
-    if ! sudo dnf install -y betterleaks >/dev/null 2>&1; then
-      echo "Warning: dnf installation of betterleaks did not work as intended."
-      exit 0
-    fi
-  elif yay --version >/dev/null 2>&1; then
-    echo "Pre-commit hook: installing betterleaks via yay..."
-    if ! yay -S --needed --noconfirm betterleaks >/dev/null 2>&1; then
-      echo "Warning: yay installation of betterleaks did not work as intended."
-      exit 0
-    fi
-  elif brew --version >/dev/null 2>&1; then
-    echo "Pre-commit hook: installing betterleaks via Homebrew..."
-    if ! brew install betterleaks >/dev/null 2>&1; then
-      echo "Warning: Homebrew installation of betterleaks did not work as intended."
-      exit 0
-    fi
-  elif go version >/dev/null 2>&1; then
-    echo "Pre-commit hook: installing betterleaks via go..."
-    if ! go install github.com/betterleaks/betterleaks@latest >/dev/null 2>&1; then
-      echo "Warning: go installation of betterleaks did not work as intended."
-      exit 0
-    fi
-    # Ensure the freshly installed binary is on PATH for the scan below.
-    if [ -x "${HOME}/go/bin/betterleaks" ]; then
-      export PATH="${HOME}/go/bin:${PATH}"
-    fi
-  else
-    echo "Warning: betterleaks is not installed and no supported package manager (dnf/yay/brew) or go toolchain was found. Skipping scan."
-    exit 0
-  fi
+# Explicit opt-out for machines that intentionally run without betterleaks.
+if [[ "${DOTFILES_SKIP_SECRET_SCAN:-0}" == "1" ]]; then
+  echo "Pre-commit hook: DOTFILES_SKIP_SECRET_SCAN=1 set; skipping secret scan."
+  exit 0
 fi
 
 if ! command -v betterleaks >/dev/null 2>&1; then
-  echo "Warning: betterleaks is not installed and could not be installed. Skipping scan."
-  exit 0
+  echo "Pre-commit hook failed: betterleaks is not installed."
+  echo "Provision it with the setup scripts, or install it with your package"
+  echo "manager (dnf/yay/brew, or go install github.com/betterleaks/betterleaks@<version>)."
+  echo "To skip the scan explicitly, set DOTFILES_SKIP_SECRET_SCAN=1."
+  exit 1
 fi
 
 report_file="$(mktemp "${TMPDIR:-/tmp}/betterleaks-pre-commit.XXXXXX.json")"

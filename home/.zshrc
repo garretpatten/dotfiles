@@ -30,7 +30,11 @@ if [[ "${TERM_PROGRAM:-}" == vscode && -z "${DISABLE_DOTFILES_VSCODE_ALTSCR_FIX:
 fi
 
 ### OS-specific plugins and update aliases — see ~/.config/zsh/*.zsh
+# OS files source zsh-autosuggestions and record the zsh-syntax-highlighting
+# path in _zsh_syntax_highlighting, which this file sources at the end
+# (upstream guidance: syntax highlighting loads last).
 _zsh_cfg="${XDG_CONFIG_HOME}/zsh"
+_zsh_syntax_highlighting=""
 case "$(uname -s)" in
   Darwin)
     # shellcheck source=/dev/null
@@ -67,21 +71,6 @@ if command -v oh-my-posh >/dev/null 2>&1; then
   unset _omp_cfg
 fi
 
-### Syntax highlighting colors (theme-aware)
-# Theme files live in ~/.config/zsh/themes and are loaded after the
-# OS-specific plugin files source zsh-syntax-highlighting.
-# shellcheck source=/dev/null
-case "${DOTFILES_THEME:-gruvbox}" in
-  everforest)
-    [[ -f "${XDG_CONFIG_HOME}/zsh/themes/everforest-syntax.zsh" ]] &&
-      source "${XDG_CONFIG_HOME}/zsh/themes/everforest-syntax.zsh"
-    ;;
-  *)
-    [[ -f "${XDG_CONFIG_HOME}/zsh/themes/gruvbox-syntax.zsh" ]] &&
-      source "${XDG_CONFIG_HOME}/zsh/themes/gruvbox-syntax.zsh"
-    ;;
-esac
-
 ### Paths
 #
 # LM Studio CLI
@@ -96,7 +85,14 @@ export PATH="$HOME/.local/bin:$PATH"
 ### Aliases
 #
 # Development
-alias acp='git add . && git commit -m "chore: make some updates" && git push origin'
+# acp: stage everything, commit with the given message, then push. New
+# branches push cleanly after `git config --global push.autoSetupRemote true`.
+acp() {
+  [[ $# -gt 0 ]] || {
+    echo 'usage: acp <commit message>'; return 1
+  }
+  git add . && git commit -m "$*" && git push
+}
 alias sub="git submodule update --init --recursive"
 # ups: intentional submodule bump (maintainer-only). Fetches upstream refs and
 # commits the new pointer; consumers stay pinned via `sub` (never --remote).
@@ -114,7 +110,7 @@ alias ls="eza --color=always --icons=always"
 alias lls="eza -la"
 alias mdlint='npx markdownlint-cli2 "**/*.md" "#node_modules"'
 alias neo="clear && echo '' && fastfetch"
-alias prettier="npx prettier --write ."
+alias prettier-fix="npx prettier --write ."
 alias scan="sudo freshclam && sudo clamscan -i -r"
 alias status="protonvpn-cli status"
 alias ts='bash "$HOME/Projects/tmux-scripts/tmux-setup.sh"'
@@ -150,15 +146,23 @@ npx() {
   npx "$@"
 }
 
-### History
+### History (state lives under XDG_STATE_HOME; ~/.zhistory migrates once)
 #
-HISTFILE=$HOME/.zhistory
+mkdir -p "${XDG_STATE_HOME}/zsh"
+if [[ -f "$HOME/.zhistory" && ! -f "${XDG_STATE_HOME}/zsh/history" ]]; then
+  cp "$HOME/.zhistory" "${XDG_STATE_HOME}/zsh/history"
+fi
+HISTFILE="${XDG_STATE_HOME}/zsh/history"
 # shellcheck disable=SC2034
 SAVEHIST=50000
 HISTSIZE=50000
 setopt share_history
 setopt hist_expire_dups_first
+setopt hist_find_no_dups
 setopt hist_ignore_dups
+setopt hist_ignore_space
+setopt hist_reduce_blanks
+setopt hist_save_no_dups
 setopt hist_verify
 bindkey "^[[A" history-search-backward
 bindkey "^[[B" history-search-forward
@@ -170,3 +174,25 @@ bindkey "^[[B" history-search-forward
 # shellcheck source=/dev/null
 [[ -f "$HOME/.machine_work" && -f "${XDG_CONFIG_HOME}/zsh/work.zsh" ]] &&
   source "${XDG_CONFIG_HOME}/zsh/work.zsh"
+
+### zsh-syntax-highlighting — sourced last, after ~/.local_extras and work.zsh,
+### so widgets and key bindings they define are highlighted correctly.
+# shellcheck source=/dev/null
+[[ -n "$_zsh_syntax_highlighting" && -f "$_zsh_syntax_highlighting" ]] &&
+  source "$_zsh_syntax_highlighting"
+
+### Syntax highlighting colors (theme-aware; must follow the plugin above)
+# Theme files live in ~/.config/zsh/themes.
+# shellcheck source=/dev/null
+case "${DOTFILES_THEME:-gruvbox}" in
+  everforest)
+    [[ -f "${XDG_CONFIG_HOME}/zsh/themes/everforest-syntax.zsh" ]] &&
+      source "${XDG_CONFIG_HOME}/zsh/themes/everforest-syntax.zsh"
+    ;;
+  *)
+    [[ -f "${XDG_CONFIG_HOME}/zsh/themes/gruvbox-syntax.zsh" ]] &&
+      source "${XDG_CONFIG_HOME}/zsh/themes/gruvbox-syntax.zsh"
+    ;;
+esac
+
+unset _zsh_syntax_highlighting

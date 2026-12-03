@@ -55,7 +55,10 @@ Defined under `mcp.servers` in both config variants:
 | `github`   | `https://api.githubcopilot.com/mcp/`        | GitHub PAT   |
 
 Google, GitHub, and Notion host these servers; nothing runs locally. The
-`permissions` list allows read tools and asks before writes.
+`permissions` list allows read tools and asks before writes. Shell commands
+are allowed by default, with explicit never-prompt carve-outs for git
+staging/commits and reads, the lint/format stack, and read-only inspection;
+pushes, package installs, and destructive commands still ask.
 
 ## Google OAuth credentials
 
@@ -150,8 +153,10 @@ One-time setup on a new machine:
 The server registers a large number of tools. To keep prompts small, add an
 `X-MCP-Toolsets` header listing only the toolsets you need, for example
 `"X-MCP-Toolsets": "context,repos,issues,pull_requests"`. The `permissions`
-list asks before every GitHub tool except `get_*`, `list_*`, `search_*`,
-`find_*`, and `compare_*` reads. If `opencode mcp list` shows the server
+list asks before every GitHub tool except read-only ones: `get_*`, `list_*`,
+`search_*`, `find_*`, and `compare_*` prefixes, `*_read` tools (`issue_read`,
+`pull_request_read`), `ui_get`, and `run_secret_scanning` (a scan, writes
+nothing). If `opencode mcp list` shows the server
 failed: `400 Authorization header is badly formatted` means the service is
 missing the variable (re-run step 3), and `401 Unauthorized` means the token
 is invalid or expired (recreate it, update `~/.local_extras`, and re-run
