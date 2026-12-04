@@ -87,6 +87,9 @@ export PATH="$HOME/.local/bin:$PATH"
 # Development
 # acp: stage everything, commit with the given message, then push. New
 # branches push cleanly after `git config --global push.autoSetupRemote true`.
+# Re-source safety: drop any `acp` alias left by an older config so this
+# function definition still parses when ~/.zshrc is sourced into a live shell.
+unalias acp 2>/dev/null
 acp() {
   [[ $# -gt 0 ]] || {
     echo 'usage: acp <commit message>'; return 1
