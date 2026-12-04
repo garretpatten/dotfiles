@@ -14,8 +14,17 @@ if [[ -f "$HOME/.npm-certs/zscaler-certs.pem" ]]; then
 fi
 
 ### Encrypted work-notes backup (the age recipient below is a public key)
-alias notes-zip='COPYFILE_DISABLE=1 tar --no-xattrs -czf - Work/ | age -r age1a6nhqwgwrzf3ypwn0wzz8v6yp60dj084e68hfwmed7hjanhhhf6sfyc8hc > 2026-MM-DD.tar.gz.age'
+alias notes-zip='COPYFILE_DISABLE=1 tar --no-xattrs -czf - Work/ | age -r age1a6nhqwgwrzf3ypwn0wzz8v6yp60dj084e68hfwmed7hjanhhhf6sfyc8hc > "$(date +%F).tar.gz.age'
 
 ### Mirror the work-notes vault (~/Work) into the m11s backup directory
-### (~/Projects/m11s). --delete mirrors exactly; the excludes protect
-alias notes='rsync -a --delete --exclude=".git" "$HOME/Work/" "$HOME/Projects/m11s/"'
+unalias notes 2>/dev/null
+notes() {
+  rsync -a --delete --exclude=".git" --exclude=".gitignore" --exclude=".DS_Store" "$HOME/Work/" "$HOME/Projects/m11s/" || {
+    echo 'notes: rsync failed; skipping commit/push' >&2
+    return 1
+  }
+  git -C "$HOME/Projects/m11s" add -A
+  git -C "$HOME/Projects/m11s" diff --cached --quiet ||
+    git -C "$HOME/Projects/m11s" commit -m "notes sync $(date '+%Y-%m-%d %H:%M')"
+  git -C "$HOME/Projects/m11s" push
+}
