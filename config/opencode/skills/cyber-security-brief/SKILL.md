@@ -37,7 +37,6 @@ December 7`).
 
 3. **Research the past 24 hours** with `websearch`, running several
    targeted searches rather than one broad query:
-
    - newly disclosed critical or high-severity CVEs, zero-days, and
      actively exploited vulnerabilities;
    - breaches, attacks, regulatory actions, or incidents at banks,
@@ -56,7 +55,6 @@ December 7`).
    through five sections; for each, write the material items, or exactly
    one item reading "None of immediate priority" if the section has
    nothing material:
-
    1. **Critical & High-Priority Alerts** — newly disclosed critical or
       high-severity CVEs, zero-days, or active exploits that could affect
       common application stacks, APIs, cloud platforms, identity systems,
@@ -80,7 +78,6 @@ December 7`).
 
 5. **Send exactly one email** with the Gmail MCP server's `send_message`
    tool:
-
    - `to`: `garret.patten@ncino.com`
    - `subject`: `Product security morning brief — <Weekday>, <Month>
 <Day>`

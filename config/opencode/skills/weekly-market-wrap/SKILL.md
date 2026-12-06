@@ -51,7 +51,6 @@ Sending happens only through the Gmail MCP server's `send_message` tool.
    every section to the sources actually used.
 
 4. **Write the wrap.** Keep the entire email body under 500 words:
-
    1. **Weekly scoreboard** — closing level and weekly change for: Dow
       Jones Industrial Average, S&P 500, Nasdaq Composite, Russell 2000,
       WTI crude, gold, U.S. Dollar Index, Bitcoin, VIX (points, not
@@ -70,7 +69,6 @@ Sending happens only through the Gmail MCP server's `send_message` tool.
 
 5. **Send exactly one email** with the Gmail MCP server's `send_message`
    tool:
-
    - `to`: `garret.patten@proton.me`
    - `subject`: `Weekly Market Wrap — Week Ended Friday, <Month> <Day>`
    - `body`: the plain-text version with intentional short lines or
