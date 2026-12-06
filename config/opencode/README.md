@@ -168,6 +168,18 @@ opencode run --auto --model opencode-go/glm-5.3-flash \
   counts, whether anything changed); the runner tees it into
   `~/.local/state/<automation>/run.log`.
 
+## Provisioning the automations
+
+The automations live only in the OpenCode service database, so a rebuilt
+server starts with none. `scripts/provision-automations.sh` recreates
+them idempotently over the server API (`opencode api`): it creates the
+five entries when missing, replaces same-named entries whose schedule or
+command drifted, and leaves every other automation alone. It needs the
+OpenCode background service up; on the home server that service runs
+under a systemd user unit (`opencode.service`) provisioned by
+ubuntu-setup-scripts (`config/server/opencode-service.sh`), so it
+survives the daily reboot window without a login session.
+
 ## Machine-local state
 
 Sale Watch writes `$HOME/.local/state/sale-watch/run-state.json`
