@@ -14,3 +14,26 @@
 
 ### Aliases
 alias update="sudo apt update -y && sudo apt upgrade -y && sudo apt full-upgrade -y && sudo flatpak update -y && sudo apt autoremove -y && sudo apt autoclean -y"
+
+### Git credential keyring — install gnome-keyring and unlock it at tty login
+# (pam_gnome_keyring creates/unlocks the "login" keyring with the account
+# password at login; git-credential-libsecret then caches GitHub tokens)
+keyring-setup() {
+  sudo apt-get install -y gnome-keyring libsecret-tools &&
+    sudo sh -c 'grep -q pam_gnome_keyring /etc/pam.d/login || printf "\n# Unlock login keyring for git credential caching\nauth       optional   pam_gnome_keyring.so\nsession    optional   pam_gnome_keyring.so\n" >> /etc/pam.d/login'
+}
+
+### GPG commit-signing key backup — export the private key (armored)
+# Usage: gpg-export-signing [output-file]
+# Default output: ./<keyid>-private-<date>.asc in the current directory.
+# The key ID is read from git config (user.signingkey) so it tracks key rotation.
+gpg-export-signing() {
+  local key out
+  key="$(git config --global user.signingkey)"
+  [[ -n "$key" ]] || key="E2886C57AADC35B9"
+  out="${1:-${key}-private-$(date +%Y%m%d).asc}"
+  gpg --armor --export-secret-keys "$key" >"$out" &&
+    chmod 600 "$out" &&
+    echo "Exported $key (primary + encryption subkey) to $out"
+  echo "Move it to encrypted/offline storage, then shred this copy: gpg --import <file> restores it."
+}
