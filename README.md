@@ -131,14 +131,16 @@ Contribution and automation notes for agents live in [`AGENTS.md`](./AGENTS.md).
 - **Fastfetch** — `config/fastfetch/` (OS-agnostic; the logo auto-selects per OS)
 - **Yazi** — `config/yazi/`
 - **Taskwarrior** — `taskwarrior/` (themes vendored in-repo)
-- **OpenCode** — `config/opencode/` (AI agent config; Google Workspace MCP setup
-  in [docs/opencode/README.md](./docs/opencode/README.md)). Work machines link
-  the `opencode.work.jsonc` variant (see
+- **OpenCode** — `config/opencode/` (AI agent config; config tree, skills, and
+  scheduled-skill usage in
+  [config/opencode/README.md](./config/opencode/README.md); Google Workspace
+  MCP setup in [docs/opencode/README.md](./docs/opencode/README.md)). Work
+  machines link the `opencode.work.jsonc` variant (see
   [Work machines](#work-machines)). Global skills live in
-  `config/opencode/skills/` (`github-audit`, `resolve-issue`, and the pinned
-  [obsidian-skills] submodule). Consumers fetch the pinned skills with
-  `git submodule update --init --recursive`; maintainers bump it intentionally
-  (the `ups` alias) and commit the new pointer.
+  `config/opencode/skills/` (`github-audit`, `resolve-issue`, `sale-watch`,
+  and the pinned [obsidian-skills] submodule). Consumers fetch the pinned
+  skills with `git submodule update --init --recursive`; maintainers bump it
+  intentionally (the `ups` alias) and commit the new pointer.
 
 [obsidian-skills]: https://github.com/obsidianmd/obsidian-skills
 

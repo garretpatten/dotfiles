@@ -10,9 +10,12 @@ config:
   MD033:
     allowed_elements: [img]
 
-# Vendored submodule: upstream content must not be linted in this tree.
+# Vendored upstream content must not be linted in this tree: the
+# obsidian-skills submodule and the tmux plugin clones under
+# config/tmux/plugins/.
 ignores:
   - 'config/opencode/skills/obsidian-skills/**'
+  - 'config/tmux/plugins/**'
 
 # Command files start with the `@skill $ARGUMENTS` invocation because their body
 # is sent as the prompt; a first-line H1 is not appropriate there.
