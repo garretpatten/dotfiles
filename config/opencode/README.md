@@ -24,6 +24,9 @@ and how a scheduled skill runs.
 - **`weekly-market-wrap`** — Friday evening market wrap email: weekly
   performance for indexes, commodities, rates, and Bitcoin, plus key
   themes and next week's calendar (documented below).
+- **`morning-brief`** — daily Morning Brief email: calendar, due and
+  overdue Google Tasks, saint and liturgical observance, weather,
+  today-relevant markets, headlines, and top sales (documented below).
 - **`github-audit`** — audit all owned GitHub repositories against
   [garretpatten/github-standards](https://github.com/garretpatten/github-standards).
 - **`resolve-issue`** — resolve a GitHub issue in the checked-out
@@ -101,6 +104,36 @@ sectors, next week's calendar, near-term items, and the sources used.
 Numbers are never invented: a figure that cannot be verified in the run
 is omitted rather than guessed.
 
+## Morning Brief
+
+`skills/morning-brief/` replaces the former "Morning Briefing" and
+"Today's Saint" Grok automations. Each run gathers every section itself
+with its full tools — never a saved check-only script and never a
+check-only report — then sends exactly one email from the connected
+Gmail account to `garret.patten@proton.me` via the Gmail MCP server's
+`send_message` tool, under 500 words with 24-hour times (ET) and the
+subject `Morning Brief — <Weekday>, <Month Day>`:
+
+- **Calendar** (Calendar MCP, read-only): today's events from Garret's
+  Personal, Family, and Work calendars plus the subscribed Liturgical
+  and US Holidays calendars; Google Tasks items are excluded from
+  calendar results.
+- **Tasks** (Tasks MCP, read-only): open tasks from the Tasks and
+  Systems lists that are overdue or due today.
+- **Today's Saint**: a proper observance on the General Roman Calendar
+  only — solemnity, feast, or memorial; the section is omitted on a
+  feria, and the Today line still names the liturgical day.
+- **Weather** for Milton, GA 30004, **financial markets** limited to
+  today-relevant items, **Tech/US/World News** one-liners from the last
+  24 hours, and **Top Sales** read from the Sale Watch State note
+  (read-only, ~30%+ off, top three by discount).
+
+It is read-only everywhere except its state file:
+`$HOME/.local/state/morning-brief/run-state.json` holds
+`{"date", "status": "sent"}` (ET), written only after the send
+succeeded, so a later same-day fire exits after one line and a failed
+send leaves the retry armed without risking a duplicate email.
+
 ## Scheduled usage
 
 These skills run headlessly on the home server from OpenCode automations
@@ -124,6 +157,9 @@ opencode run --auto --model opencode-go/glm-5.3-flash \
   email.
 - Weekly Market Wrap runs Fridays at 7:30 PM ET, retry at 9:30 PM ET;
   the completion guard keeps the retry from sending a second email.
+- Morning Brief runs daily at 8:00 AM ET (the main run), with 9:00 and
+  10:00 AM ET retries; the state guard keeps a later fire from sending
+  a second brief.
 - The `@skill` mention loads the skill deterministically for the headless
   run instead of relying on the model noticing its description.
 - `--auto` approves the permissions the runs need (read/edit, shell,
@@ -164,6 +200,15 @@ Weekly Market Wrap writes
 shape, written only after the Friday send succeeded; the 9:30 PM retry
 no-ops once the 7:30 PM run sent the wrap.
 
-All four files are machine-local state that provisioning never touches:
+Morning Brief writes
+`$HOME/.local/state/morning-brief/run-state.json` holding
+`{"date": "<YYYY-MM-DD>", "status": "sent"}` (ET), written only after
+the send succeeded; the 9:00 and 10:00 AM retries no-op once the 8:00
+AM run sent the brief. This replaces the Grok automations'
+`/home/box/agent-data/morning-brief/run-state.json` and the
+`google-tasks/tasks.py` helper — the Tasks MCP server reads the lists
+directly now.
+
+All five files are machine-local state that provisioning never touches:
 the synced note and the GitHub issues are shared, the schedule state is
 not.
