@@ -72,10 +72,13 @@ requesting only `https://www.googleapis.com/auth/gmail.modify offline_access`.
 It exists for the scheduled email automations — Morning Brief, the Cyber
 Security Morning Brief, and the Weekly Market Wrap — which need an
 unattended `send_message`; the system config allows `send_message`,
-read-only reads, and asks before every other Gmail tool. Setup on a machine
-that wants it: enable the `gmailmcp.googleapis.com` API in the Google Cloud
-project, add the same `/etc/opencode/opencode.jsonc` block, and run `/mcps`
-sign-in for `gmail` once.
+read-only reads, and asks before every other Gmail tool. On the home
+server the `/etc/opencode/opencode.jsonc` block is written by
+ubuntu-setup-scripts (`config/server/opencode-gmail-mcp.sh`, server
+tier); a pre-existing file is never rewritten. Setup on a machine that
+wants it: enable the `gmailmcp.googleapis.com` API in the Google Cloud
+project, add the same `/etc/opencode/opencode.jsonc` block (or run that
+provisioning script), and run `/mcps` sign-in for `gmail` once.
 
 ## Google OAuth credentials
 
