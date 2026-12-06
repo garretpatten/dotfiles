@@ -17,6 +17,10 @@ and how a scheduled skill runs.
 - **`github-security-issues`** — weekly review of GitHub security alerts
   across all non-archived `garretpatten` repos; files and maintains one
   tracking issue per alert (documented below).
+- **`cyber-security-brief`** — weekday morning email brief for an
+  application security engineer: CVEs, FinTech incidents, product security
+  trends, and financial-services regulatory items from the past 24 hours
+  (documented below).
 - **`github-audit`** — audit all owned GitHub repositories against
   [garretpatten/github-standards](https://github.com/garretpatten/github-standards).
 - **`resolve-issue`** — resolve a GitHub issue in the checked-out
@@ -55,9 +59,27 @@ links only — labels come only from labels that already exist in each repo,
 and the routine never closes issues, opens PRs, or dismisses alerts; it
 files and maintains issues only.
 
+## Cyber Security Morning Brief
+
+`skills/cyber-security-brief/` replaces the former Cyber Security Morning
+Brief Grok automation. Each weekday run researches the past 24 hours with
+`websearch` (critical/high-severity CVEs and active exploitation, FinTech
+breaches and regulatory actions, application and product security trends,
+and banking-regulator / PCI SSC / data-protection guidance), then sends
+exactly one email from the connected Gmail account to
+`garret.patten@ncino.com` via the Gmail MCP server's `send_message` tool —
+a plain-text `body` with short lines plus an `htmlBody` of email-safe HTML
+(`<p>`, `<strong>`, `<ul>`, `<li>`), under 350 words, with the subject
+`Product security morning brief — <Weekday>, <Date>`.
+
+The Gmail MCP server is machine-local on the home server (see
+[docs/opencode/README.md](../../docs/opencode/README.md)); it is not part
+of the committed config variants. A failed send is reported once and never
+retried in a loop; no replies, forwards, or attachments are ever sent.
+
 ## Scheduled usage
 
-Both skills run headlessly on the home server from OpenCode automations
+These skills run headlessly on the home server from OpenCode automations
 (shell actions scheduled in the OpenCode service database, outside this
 repo). The fixed runner scripts live in this repo at `scripts/`; the
 automations invoke them through `~/.dotfiles_path` so they keep working
@@ -73,6 +95,9 @@ opencode run --auto --model opencode-go/glm-5.3-flash \
 - GitHub Security Issues runs on Mondays at 6:00 AM, 8:00 AM, and 10:00
   AM ET; the later two fires are retries in case the main run didn't
   finish.
+- Cyber Security Morning Brief runs weekdays at 7:30 AM ET, retry at
+  9:30 AM ET; the completion guard keeps the retry from sending a second
+  email.
 - The `@skill` mention loads the skill deterministically for the headless
   run instead of relying on the model noticing its description.
 - `--auto` approves the permissions the runs need (read/edit, shell,
@@ -100,5 +125,14 @@ On the last fire (three or more attempts) a still-failing run reports the
 failure once, then marks `completed` with `lastError` kept so nothing
 else fires that day.
 
-Both files are machine-local state that provisioning never touches: the
-synced note and the GitHub issues are shared, the schedule state is not.
+Cyber Security Morning Brief writes
+`$HOME/.local/state/cyber-security-brief/run-state.json` containing
+`{"last_completed": "<YYYY-MM-DD>"}` (ET), written only after the email
+send succeeded. A run whose date is already recorded exits after one
+line, so the 9:30 AM retry no-ops once the 7:30 AM run sent the brief; a
+failed send leaves the file unwritten, keeping the retry armed without
+risking a duplicate email.
+
+All three files are machine-local state that provisioning never touches:
+the synced note and the GitHub issues are shared, the schedule state is
+not.
