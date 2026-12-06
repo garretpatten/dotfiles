@@ -27,7 +27,7 @@ Timezone: America/New_York — compute every date in ET.
    If it parses and `last_completed` equals `TODAY`, today's scan already
    finished: reply with the single line "Sale Watch: today's scan already
    completed; nothing to do." and stop — touch nothing. A missing file,
-   unparseable content, or any other date counts as not completed.
+   unparsable content, or any other date counts as not completed.
 
 3. **Read the note** as a plain file at
    `$HOME/Notes/Computers/AI/Agents/Sale Watch/Sale Watch State.md`. Never
