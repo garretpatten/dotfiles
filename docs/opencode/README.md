@@ -69,9 +69,9 @@ the global config and exists outside this repo). It points at
 `https://gmailmcp.googleapis.com/mcp/v1` with the same OAuth client, callback
 port, and `{env:…}` credential references as the committed Google servers,
 requesting only `https://www.googleapis.com/auth/gmail.modify offline_access`.
-It exists for the Cyber Security Morning Brief automation (below), which
-needs an unattended `send_message`; the system config allows `send_message`,
-read-only reads, and asks before every other Gmail tool. Setup on a machine
+It exists for the scheduled email automations — the Cyber Security
+Morning Brief and Weekly Market Wrap — which need an unattended
+`send_message`; the system config allows `send_message`, read-only reads, and asks before every other Gmail tool. Setup on a machine
 that wants it: enable the `gmailmcp.googleapis.com` API in the Google Cloud
 project, add the same `/etc/opencode/opencode.jsonc` block, and run `/mcps`
 sign-in for `gmail` once.

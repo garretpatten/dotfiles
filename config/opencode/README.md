@@ -21,6 +21,9 @@ and how a scheduled skill runs.
   application security engineer: CVEs, FinTech incidents, product security
   trends, and financial-services regulatory items from the past 24 hours
   (documented below).
+- **`weekly-market-wrap`** — Friday evening market wrap email: weekly
+  performance for indexes, commodities, rates, and Bitcoin, plus key
+  themes and next week's calendar (documented below).
 - **`github-audit`** — audit all owned GitHub repositories against
   [garretpatten/github-standards](https://github.com/garretpatten/github-standards).
 - **`resolve-issue`** — resolve a GitHub issue in the checked-out
@@ -77,6 +80,27 @@ The Gmail MCP server is machine-local on the home server (see
 of the committed config variants. A failed send is reported once and never
 retried in a loop; no replies, forwards, or attachments are ever sent.
 
+## Weekly Market Wrap
+
+`skills/weekly-market-wrap/` replaces the former Weekly Market Wrap Grok
+automation. Each Friday-evening run gathers the trading week's
+Monday–Friday performance and themes with `websearch` and `webfetch`
+(Yahoo Finance, Reuters, CNBC, Morningstar, T. Rowe Price weekly
+commentary, CME FedWatch, Freddie Mac PMMS; Bloomberg when accessible),
+then sends exactly one email from the connected Gmail account to
+`garret.patten@proton.me` via the Gmail MCP server's `send_message` tool —
+a plain-text `body` with short lines plus an `htmlBody` of email-safe
+HTML, under 500 words, with the subject `Weekly Market Wrap — Week Ended
+Friday, <Date>`.
+
+The scoreboard covers the Dow, S&P 500, Nasdaq Composite, Russell 2000,
+WTI crude, gold, the U.S. Dollar Index, Bitcoin, VIX, the 2- and 10-year
+Treasury yields in basis-point changes, and a 30-year mortgage note from
+Freddie Mac; sections follow with key themes, best and worst S&P 500
+sectors, next week's calendar, near-term items, and the sources used.
+Numbers are never invented: a figure that cannot be verified in the run
+is omitted rather than guessed.
+
 ## Scheduled usage
 
 These skills run headlessly on the home server from OpenCode automations
@@ -98,6 +122,8 @@ opencode run --auto --model opencode-go/glm-5.3-flash \
 - Cyber Security Morning Brief runs weekdays at 7:30 AM ET, retry at
   9:30 AM ET; the completion guard keeps the retry from sending a second
   email.
+- Weekly Market Wrap runs Fridays at 7:30 PM ET, retry at 9:30 PM ET;
+  the completion guard keeps the retry from sending a second email.
 - The `@skill` mention loads the skill deterministically for the headless
   run instead of relying on the model noticing its description.
 - `--auto` approves the permissions the runs need (read/edit, shell,
@@ -133,6 +159,11 @@ line, so the 9:30 AM retry no-ops once the 7:30 AM run sent the brief; a
 failed send leaves the file unwritten, keeping the retry armed without
 risking a duplicate email.
 
-All three files are machine-local state that provisioning never touches:
+Weekly Market Wrap writes
+`$HOME/.local/state/weekly-market-wrap/run-state.json` with the same
+shape, written only after the Friday send succeeded; the 9:30 PM retry
+no-ops once the 7:30 PM run sent the wrap.
+
+All four files are machine-local state that provisioning never touches:
 the synced note and the GitHub issues are shared, the schedule state is
 not.
