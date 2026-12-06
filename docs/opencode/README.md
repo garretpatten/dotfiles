@@ -62,6 +62,20 @@ are allowed by default, with explicit never-prompt carve-outs for git
 staging/commits and reads, the lint/format stack, and read-only inspection;
 pushes, package installs, and destructive commands still ask.
 
+The home server additionally runs a **machine-local** `gmail` MCP server
+that is deliberately not part of the committed config variants: it lives in
+`/etc/opencode/opencode.jsonc` (the system config directory, which outranks
+the global config and exists outside this repo). It points at
+`https://gmailmcp.googleapis.com/mcp/v1` with the same OAuth client, callback
+port, and `{env:…}` credential references as the committed Google servers,
+requesting only `https://www.googleapis.com/auth/gmail.modify offline_access`.
+It exists for the scheduled email automations — the Cyber Security
+Morning Brief and Weekly Market Wrap — which need an unattended
+`send_message`; the system config allows `send_message`, read-only reads, and asks before every other Gmail tool. Setup on a machine
+that wants it: enable the `gmailmcp.googleapis.com` API in the Google Cloud
+project, add the same `/etc/opencode/opencode.jsonc` block, and run `/mcps`
+sign-in for `gmail` once.
+
 ## Google OAuth credentials
 
 The three Google servers share one pre-registered OAuth client, referenced
