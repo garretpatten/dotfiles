@@ -2,9 +2,10 @@
 
 This directory holds the global OpenCode configuration: the
 `opencode.jsonc`/`opencode.work.jsonc` config variants, global agent
-instructions (`AGENTS.md`), commands (`commands/`), skills (`skills/`), and
-TUI preferences (`cli.json`). Provisioning links selected entries into the
-real `~/.config/opencode/` — see
+instructions (`AGENTS.md`), commands (`commands/`), skills (`skills/`),
+scheduled-run scripts (`scripts/`), and TUI preferences (`cli.json`).
+Provisioning links selected entries into the real `~/.config/opencode/` —
+see
 [docs/opencode/README.md](../../docs/opencode/README.md) for the hybrid
 layout, MCP servers, and credential setup. This README documents the skills
 and how a scheduled skill runs.
@@ -13,6 +14,9 @@ and how a scheduled skill runs.
 
 - **`sale-watch`** — daily scan of preferred shops for significant online
   sales; maintains the Sale Watch State note (documented below).
+- **`github-security-issues`** — weekly review of GitHub security alerts
+  across all non-archived `garretpatten` repos; files and maintains one
+  tracking issue per alert (documented below).
 - **`github-audit`** — audit all owned GitHub repositories against
   [garretpatten/github-standards](https://github.com/garretpatten/github-standards).
 - **`resolve-issue`** — resolve a GitHub issue in the checked-out
@@ -32,30 +36,69 @@ lists only currently active qualifying sales — one alphabetical
 The note lives at `$HOME/Notes/Computers/AI/Agents/Sale Watch/Sale Watch
 State.md`. Runs edit it as a plain file and never use the Obsidian app.
 
+## GitHub Security Issues
+
+`skills/github-security-issues/` replaces the former GitHub Security Issues
+Grok Bot. Each run reviews open code scanning, Dependabot, and secret
+scanning alerts on every non-archived `garretpatten` repo and files or
+updates one well-scoped issue per alert, keeping the issue set accurate so
+alerts are never tracked twice.
+
+Each issue carries the severity, affected file or package, a link to the
+alert, concrete remediation steps, and the **earliest fix date** under
+Garret's dependency cooldown (his Dec 5, 2026 rule: a minimum release age —
+currently 7 days, e.g. `.npmrc` `min-release-age=7` — before a new package
+version can be installed; dependency issues always show the date the
+recommended version becomes installable). Related Dependabot alerts for the
+same package share one issue. Secrets are never quoted in issues — alert
+links only — labels come only from labels that already exist in each repo,
+and the routine never closes issues, opens PRs, or dismisses alerts; it
+files and maintains issues only.
+
 ## Scheduled usage
 
-The scan runs on the home server from a timer (cron/systemd, configured on
-the server, outside this repo) twice each morning with:
+Both skills run headlessly on the home server from OpenCode automations
+(shell actions scheduled in the OpenCode service database, outside this
+repo). The fixed runner scripts live in this repo at `scripts/`; the
+automations invoke them through `~/.dotfiles_path` so they keep working
+wherever the clone sits. Each runner invokes its skill with:
 
 ```sh
-opencode run --auto "@sale-watch run today's sale watch scan"
+opencode run --auto --model opencode-go/glm-5.3-flash \
+  "@sale-watch Run today's Sale Watch scan."
 ```
 
-- First run around 9:30 AM ET, retry around 11:30 AM ET (flexible ±15
-  minutes).
-- The `@sale-watch` mention loads the skill deterministically for the
-  headless run instead of relying on the model noticing its description.
-- `--auto` approves the permissions the run needs (read/edit, shell,
+- Sale Watch runs every morning: first run at 5:00 AM ET, retry at 7:00
+  AM ET.
+- GitHub Security Issues runs on Mondays at 6:00 AM, 8:00 AM, and 10:00
+  AM ET; the later two fires are retries in case the main run didn't
+  finish.
+- The `@skill` mention loads the skill deterministically for the headless
+  run instead of relying on the model noticing its description.
+- `--auto` approves the permissions the runs need (read/edit, shell,
   websearch/webfetch); explicitly denied permissions still block.
-- Each run prints a brief report to stdout (shops checked, active-sale
-  count, whether anything changed); capture or mail it as desired.
+- Each run prints a brief report to stdout (shops checked / issues filed,
+  counts, whether anything changed); the runner tees it into
+  `~/.local/state/<automation>/run.log`.
 
 ## Machine-local state
 
-A successful run writes `$HOME/.local/state/sale-watch/run-state.json`
+Sale Watch writes `$HOME/.local/state/sale-watch/run-state.json`
 containing `{"last_completed": "<YYYY-MM-DD>"}` (ET). A run whose date is
 already recorded exits after one line, so the scheduled retry no-ops when
 the morning run finished. Any failure before the note update and lint pass
-leaves the file unwritten, keeping the retry armed. The file is
-machine-local state that provisioning never touches: the synced note is
-shared across machines, the schedule state is not.
+leaves the file unwritten, keeping the retry armed.
+
+GitHub Security Issues writes
+`$HOME/.local/state/github-security/run-state.json` holding
+`{"date", "status": "started" | "completed", "attempts", "lastError",
+"updatedAt"}` (ET). A run writes `started` (with `attempts` incremented)
+before working and `completed` only after its report — or after a silent
+no-op. A later same-day fire that sees `completed` exits after one line;
+a failure keeps `started` and records `lastError`, arming the next retry.
+On the last fire (three or more attempts) a still-failing run reports the
+failure once, then marks `completed` with `lastError` kept so nothing
+else fires that day.
+
+Both files are machine-local state that provisioning never touches: the
+synced note and the GitHub issues are shared, the schedule state is not.
