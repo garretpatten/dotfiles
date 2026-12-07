@@ -1,6 +1,6 @@
 ---
 name: github-audit
-description: 'Audit all garretpatten repositories against the canonical standards in garretpatten/github-standards and report numbered findings with optional confirmed fixes via signed direct commits. Use for compliance reviews covering Dependabot, CI, rulesets, CODEOWNERS, LICENSE, SECURITY.md, CONTRIBUTING.md, permissions, pinning, and metadata.'
+description: 'Audit all garretpatten repositories against the canonical standards in garretpatten/github-standards and file the findings as one GitHub Issue per repository ("YYYY-MM-DD Standards Audit"), closing the previous month''s audit issue. Use for the scheduled monthly run or any request to run a standards compliance audit covering Dependabot, CI, rulesets, CODEOWNERS, LICENSE, SECURITY.md, CONTRIBUTING.md, permissions, pinning, and metadata.'
 metadata:
   type: workflow
   lifecycle: active
@@ -8,9 +8,13 @@ metadata:
 
 # github-audit — Standards Compliance Audit
 
-Audit every owned repository under `garretpatten` (exclude `m11s`) against the
-canonical standards defined in <https://github.com/garretpatten/github-standards>.
-Produce a numbered findings report. Offer the user the option to fix one, a few, or all confirmed findings via signed direct commits to the default branch (admin bypass).
+Audit every owned repository under `garretpatten` (exclude `m11s` and
+archived repositories) against the canonical standards defined in
+<https://github.com/garretpatten/github-standards>. For each repository
+with findings, file exactly one GitHub Issue **in that repository**
+titled `YYYY-MM-DD Standards Audit` and close the previous month's open
+audit issue. This skill only audits and files issues: it never fixes
+anything, opens pull requests, or edits repositories.
 
 ## Source of Truth
 
@@ -38,15 +42,50 @@ Load and follow the markdown files in `garretpatten/github-standards` (README.md
 
 ## Audit Workflow
 
-1. List all owned repos:
+1. **Compute today's date in ET** for the steps below:
 
-   ```bash
-   gh api user/repos --paginate --jq '.[] | select(.owner.login=="garretpatten") | .name'
+   ```sh
+   TZ='America/New_York' date '+%F'
+   ```
+
+   Keep the result as `TODAY` (for example `2026-12-07`).
+
+2. **Run-state check — do this first, every run.** Read
+   `$HOME/.local/state/github-audit/run-state.json`. It holds
+   `{"date": "<YYYY-MM-DD in America/New_York>", "status": "started" |
+"completed", "attempts": N, "lastError": "...", "updatedAt": "..."}`.
+   If `date` equals `TODAY` and `status` is `completed`, this run already
+   finished: output only the single line "GitHub Standards Audit: this
+   run already completed; nothing to do." and stop — touch nothing.
+   Otherwise write `date` = `TODAY`, `status` = `started`, `attempts`
+   incremented (reset to 1 when the date differs), `updatedAt` = now,
+   and keep any `lastError` until this run overwrites it. Then do the
+   full run.
+
+3. **Token rules.** Every `gh` call runs with the `GH_TOKEN` environment
+   variable (the scheduled runner exports it from
+   `GITHUB_PERSONAL_ACCESS_TOKEN` before starting this skill). Never
+   print the token, never echo it into logs or reports, and never write
+   it to any file. If `GH_TOKEN` is unset or empty, do not fall back to
+   any other credential for issue work: output one clear line naming
+   what needs fixing (for example "GitHub Standards Audit: GH_TOKEN is
+   not set; no audit ran."), treat that as the run's access problem,
+   complete per step 11, and stop. The GitHub MCP connector may be used
+   for reads only — never create, edit, or close issues through it;
+   issue work happens with `gh` only.
+
+4. **List the repos:**
+
+   ```sh
+   gh repo list garretpatten --limit 200 \
+     --json name,isArchived --jq '.[] | select(.isArchived | not) | .name'
    ```
 
    Exclude `m11s`. Record visibility.
 
-2. For each repository (including `github-standards`), verify against the standards files using `gh api` / file content checks as described in verification.md:
+5. **For each repository (including `github-standards`), verify against
+   the standards files using `gh api` / file content checks as described
+   in verification.md:**
    - LICENSE presence and MIT content.
    - SECURITY.md and CONTRIBUTING.md presence and required sections.
    - CODEOWNERS content.
@@ -60,37 +99,106 @@ Load and follow the markdown files in `garretpatten/github-standards` (README.md
    - Secret scanning / push protection status where queryable.
    - Lockfile presence for detected languages.
 
-3. Collect divergences as numbered findings. Group by repository. Include observed value, expected standard (citing the standards file), and severity (Critical / High / Medium).
+6. **Collect divergences as numbered findings, grouped by repository.**
+   Include observed value, expected standard (citing the standards
+   file), and severity (Critical / High / Medium). Note known exceptions
+   from exceptions.md so they are not re-reported.
 
-4. Output the report:
-   - Summary: repos scanned, total findings, critical count, auto-fixable count.
-   - Numbered list (e.g., `1. repo-name: missing MIT LICENSE (expected per license.md)`).
-   - Note known exceptions from exceptions.md so they are not re-reported.
+7. **File one issue per repository with findings.** For each repository
+   that has one or more findings, create exactly one issue in that
+   repository, titled `TODAY Standards Audit` (for example
+   `2026-12-07 Standards Audit`). Repositories with zero findings get
+   no issue. Before creating, search the repo's open and closed issues
+   for the title so a retry never files a duplicate:
 
-5. Ask the user which findings to fix: specific numbers, a range, “all”, or “none”. Wait for confirmation.
+   ```sh
+   gh search issues --repo garretpatten/$repo "Standards Audit"
+   ```
 
-6. For confirmed findings only:
-   - Apply via signed direct commit to the default branch (admin bypass permitted).
-   - Use minimal diffs that restore canonical files or settings.
-   - Do not open PRs unless the user explicitly requests them.
-   - After each commit (or batch), re-verify the fixed checks and report pass/fail.
+   On a retry, issues an earlier attempt today already created will
+   exist; the duplicate check must catch them, and the report should
+   still list them as today's new issues. Create via the REST API with
+   the body in a payload file:
+
+   ```sh
+   gh api repos/garretpatten/$repo/issues -X POST --input /tmp/opencode/audit-issue.json
+   ```
+
+   The issue body contains, for that repository:
+   - A summary line: findings count and critical count.
+   - The numbered findings, each with observed value, expected standard
+     (citing the `github-standards/<file>` it came from), and severity.
+   - Any exceptions from exceptions.md that would otherwise look like
+     findings, so they are not re-reported.
+
+   Apply labels at creation time only if they already exist in the repo
+   (`gh label list` first; never create labels). If a fitting label is
+   missing, create the issue without it and mention that in the report.
+
+8. **Close the previous month's audit issue.** In each repository where
+   a new issue was filed, find any still-open issue titled `* Standards
+Audit` other than the one just created (this also sweeps up strays
+   from older months). For each one, post a short comment linking the
+   new issue, then close it. Do both through the REST API, never
+   `gh issue edit` or other GraphQL calls that carry deprecated
+   Projects-classic fields:
+
+   ```sh
+   gh api repos/garretpatten/$repo/issues/<n>/comments -X POST --input /tmp/opencode/audit-comment.json
+   gh api repos/garretpatten/$repo/issues/<n> -X PATCH -F state=closed
+   ```
+
+   Close only audit issues of this exact title pattern; never touch any
+   other issue, security alert issue, or pull request.
+
+9. **Do nothing else**: no fixes, no signed direct commits, no pull
+   requests, no dismissing alerts, no label creation, no repository
+   settings changes. Filing the issues is the entire deliverable.
+
+10. **Report and complete.** End the run's output with a brief report:
+    repos scanned, total findings, critical count, each issue filed
+    with its link and finding/critical counts grouped by repo, each
+    previous audit issue closed with its link, and any access problems.
+    (The scheduled runner captures this output in
+    `~/.local/state/github-audit/run.log`.) Only after writing that
+    report, write `status` = `completed` to the state file from step 2.
+    A token/access problem that you fully reported still counts as
+    completed. If no issues were filed and there was no access problem,
+    write only a one-line summary (repos scanned, no findings) and then
+    write `status` = `completed`.
+
+11. **If the run can't finish** (an error, timeout, or the report
+    couldn't be built), record the failure in `lastError` and leave
+    `status` = `started` so the next fire retries; write no failure
+    report unless this is the last retry. This routine fires twice on
+    the first of each month (about 06:00 and 08:00 ET); if `attempts`
+    is 2 or more and it still can't finish, write one clear failure
+    message saying what failed and what's needed to fix it, then set
+    `status` = `completed` with `lastError` kept so nothing else fires
+    this month. Never write a report about a retry that succeeded
+    beyond the normal report.
 
 ## GitHub CLI Pitfalls
 
-- Do not use `gh pr edit` or `gh issue edit` to update a title or body — its GraphQL
-  query includes deprecated Projects-classic fields and fails with a schema/deprecation
-  error. Use the REST API instead: `gh api repos/{owner}/{repo}/pulls/<number> -X PATCH`
-  with `-F title=...` or `--input <file>` containing `{"body": "..."}`.
-- If any `gh` GraphQL call fails with a Projects (classic) deprecation error, switch to
-  the equivalent REST endpoint; never retry the GraphQL call.
+- Do not use `gh pr edit` or `gh issue edit` to update a title, body, or
+  state — its GraphQL query includes deprecated Projects-classic fields
+  and fails with a schema/deprecation error. Use the REST API instead:
+  `gh api repos/{owner}/{repo}/issues/<number> -X PATCH` with
+  `-F title=...`, `-F state=closed`, or `--input <file>` containing the
+  JSON payload.
+- If any `gh` GraphQL call fails with a Projects (classic) deprecation
+  error, switch to the equivalent REST endpoint; never retry the
+  GraphQL call.
 
-## Output Format
+## Guardrails
 
-Findings (N total, C critical):
-
-1. [repo] [standard]: [observed] (expected: [standard from github-standards/...])
-2. ...
-
-Select findings to fix (numbers, 'all', or 'none'):
-
-Do not soften standards. Report private-plan limitations factually. Prefer loading live content from `garretpatten/github-standards` when network access is available.
+- Never print, log, or persist the token, and never run `gh auth login`
+  or write credentials anywhere.
+- Never put secrets or credentials in an issue.
+- Only labels that already exist in the repo; never create labels.
+- Never close, reopen, or retitle an issue except the previous audit
+  issues per step 8. No pull requests, no commits, no fixes.
+- File issues only on `garretpatten` non-archived repositories.
+- Do not soften standards. Report private-plan limitations factually.
+  Prefer loading live content from `garretpatten/github-standards` when
+  network access is available.

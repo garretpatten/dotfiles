@@ -27,8 +27,11 @@ and how a scheduled skill runs.
 - **`morning-brief`** — daily Morning Brief email: calendar, due and
   overdue Google Tasks, saint and liturgical observance, weather,
   today-relevant markets, headlines, and top sales (documented below).
-- **`github-audit`** — audit all owned GitHub repositories against
-  [garretpatten/github-standards](https://github.com/garretpatten/github-standards).
+- **`github-audit`** — monthly audit of all owned GitHub repositories
+  against
+  [garretpatten/github-standards](https://github.com/garretpatten/github-standards),
+  filing one `YYYY-MM-DD Standards Audit` issue per repository with
+  findings (documented below).
 - **`resolve-issue`** — resolve a GitHub issue in the checked-out
   repository: branch off, fix, commit, push, and open a PR.
 - **`obsidian-skills`** — pinned submodule of Obsidian-related skills.
@@ -152,6 +155,12 @@ opencode run --auto --model opencode-go/glm-5.3-flash \
 - GitHub Security Issues runs on Mondays at 6:00 AM, 8:00 AM, and 10:00
   AM ET; the later two fires are retries in case the main run didn't
   finish.
+- GitHub Standards Audit runs the 1st of every month at 6:00 AM ET,
+  retry at 8:00 AM ET; the skill's run-state guard keeps the retry from
+  doing the audit twice. Instead of printing a findings report, it
+  files one `YYYY-MM-DD Standards Audit` issue in each repository with
+  findings and closes that repo's previous open audit issue; fully
+  compliant repos get no issue.
 - Cyber Security Morning Brief runs weekdays at 7:30 AM ET, retry at
   9:30 AM ET; the completion guard keeps the retry from sending a second
   email.
@@ -221,6 +230,15 @@ AM run sent the brief. This replaces the Grok automations'
 `google-tasks/tasks.py` helper — the Tasks MCP server reads the lists
 directly now.
 
-All five files are machine-local state that provisioning never touches:
+GitHub Standards Audit writes
+`$HOME/.local/state/github-audit/run-state.json` with the same
+`{"date", "status": "started" | "completed", "attempts", "lastError",
+"updatedAt"}` shape as GitHub Security Issues. The 08:00 fire on the
+1st no-ops once the 06:00 run finished filing issues; a failure keeps
+`started` and records `lastError`, arming the retry, and a second
+consecutive failure reports once, then marks `completed` with
+`lastError` kept so nothing else fires that month.
+
+All six files are machine-local state that provisioning never touches:
 the synced note and the GitHub issues are shared, the schedule state is
 not.
