@@ -1,0 +1,525 @@
+#!/usr/bin/env bash
+# Fixture tests for the Automation Health checker. Each case builds a
+# throwaway fixture tree — a fake HOME with a dotfiles checkout (spec file
+# and runners), automation state files, and a stub bin directory for every
+# system command the checker calls — then runs the checker with a fake
+# clock and asserts on its findings, exit codes, and emails.
+#
+# Usage: tests/automation-health-test.sh   (no arguments; exit 0 on success)
+# shellcheck disable=SC2030,SC2031  # env overrides are intentionally subshell-local
+# shellcheck disable=SC2016  # printf formats intentionally keep $HOME literal
+set -u -o pipefail
+
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+CHECKER="$(cd "$HERE/../config/opencode/scripts" && pwd)/automation-health-check.sh"
+command -v jq >/dev/null 2>&1 || {
+  printf 'jq is required\n' >&2
+  exit 1
+}
+
+PASS=0
+FAIL=0
+
+pass() {
+  PASS=$((PASS + 1))
+  printf 'ok   %s\n' "$1"
+}
+fail() {
+  FAIL=$((FAIL + 1))
+  printf 'FAIL %s\n' "$1"
+  [[ -n "${FAIL_DETAIL:-}" ]] && printf '%s\n' "${FAIL_DETAIL//$'\n'/$'\n'     }"
+}
+
+assert_exit() { # case-name expected-exit actual-exit
+  if [[ "$3" == "$2" ]]; then
+    pass "$1"
+  else
+    FAIL_DETAIL="expected exit $2, got $3"
+    fail "$1"
+  fi
+}
+
+assert_finding() { # case-name expected-substr findings-json
+  if grep -qF "$2" <<<"$3"; then
+    pass "$1"
+  else
+    FAIL_DETAIL="finding list does not contain '$2':\n$3"
+    fail "$1"
+  fi
+}
+
+assert_absent_finding() { # case-name unexpected-substr findings-json
+  if grep -qF "$2" <<<"$3"; then
+    FAIL_DETAIL="finding list unexpectedly contains '$2':\n$3"
+    fail "$1"
+  else
+    pass "$1"
+  fi
+}
+
+assert_contains() { # case-name needle haystack
+  if grep -qF "$2" <<<"$3"; then
+    pass "$1"
+  else
+    FAIL_DETAIL="output does not contain '$2':\n$3"
+    fail "$1"
+  fi
+}
+
+# ---------------------------------------------------------------------------
+# Fixture scaffolding
+# ---------------------------------------------------------------------------
+
+FIXTURE_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/ah-tests.XXXXXX")"
+trap 'rm -rf "$FIXTURE_ROOT"' EXIT
+
+SUNDAY="2026-12-13" # a Sunday, for the all-clear cases
+SATURDAY="2026-12-12"
+MONDAY="2026-12-14"
+SECOND="2026-12-02" # day after the monthly GitHub Audit fires
+FRIDAY="2026-12-11"
+FIRST="2026-12-01"
+
+# The spec every fixture uses (matches provision-automations.sh).
+SPEC_ENTRIES=(
+  "Sale Watch scan|0 5,7 * * *|America/New_York|run-sale-watch.sh"
+  "GitHub Security Issues review|0 6,8,10 * * 1|America/New_York|run-github-security.sh"
+  "Cyber Security Morning Brief|30 7,9 * * 1-5|America/New_York|run-cyber-security-brief.sh"
+  "Weekly Market Wrap|30 19,21 * * 5|America/New_York|run-weekly-market-wrap.sh"
+  "Morning Brief|0 8,9,10 * * *|America/New_York|run-morning-brief.sh"
+  "GitHub Standards Audit|0 6,8 1 * *|America/New_York|run-github-audit.sh"
+  "Automation Health|0 11,13 * * *|America/New_York|run-automation-health.sh"
+)
+
+make_fixture() { # name [date-for-the-sync-log-mtime]
+  local name="$1" sync_date="${2:-$FRIDAY}"
+  FIXTURE="$FIXTURE_ROOT/$name"
+  HOME_DIR="$FIXTURE/home"
+  mkdir -p "$HOME_DIR/.local/state" "$FIXTURE/bin"
+  local dotfiles="$HOME_DIR/Projects/dotfiles/config/opencode/scripts"
+  mkdir -p "$dotfiles"
+  printf '%s\n' "$HOME_DIR/Projects/dotfiles" >"$HOME_DIR/.dotfiles_path"
+  {
+    printf '#!/usr/bin/env bash\nspec=(\n'
+    printf '  "%s"\n' "${SPEC_ENTRIES[@]}"
+    printf ')\n'
+  } >"$dotfiles/provision-automations.sh"
+  local entry runner slug
+  for entry in "${SPEC_ENTRIES[@]}"; do
+    IFS='|' read -r _ _ _ runner <<<"$entry"
+    slug="${runner#run-}"
+    slug="${slug%.sh}"
+    {
+      printf '#!/usr/bin/env bash\n'
+      printf 'state_dir="%s/.local/state/%s"\n' "$HOME_DIR" "$slug"
+    } >"$dotfiles/$runner"
+  done
+  STATE="$HOME_DIR/.local/state"
+  # A fresh sync log so the stale-log check has nothing to say; its mtime is
+  # set relative to the case's fake clock, not the real one.
+  mkdir -p "$STATE/dotfiles-sync"
+  printf 'synced\n' >"$STATE/dotfiles-sync.log"
+  touch -d "$sync_date 09:00" "$STATE/dotfiles-sync.log"
+  # A recent successful backup so the backup checks are quiet by default.
+  local backup="$HOME_DIR/Projects/backup-manager/logs"
+  mkdir -p "$backup"
+  local recent
+  recent="$(TZ='America/New_York' date -d "$FRIDAY 13:54" '+%FT%T.000Z')"
+  printf '{"finishedAt": "%s", "outcome": "ok", "steps": [], "lastSuccessAt": "%s"}\n' \
+    "$recent" "$recent" >"$backup/backups-last-run.json"
+}
+
+# Stub commands: every system source the checker touches is faked to a
+# healthy value so each case controls exactly one variable.
+make_stubs() {
+  local bin="$1"
+  cat >"$bin/opencode" <<'EOF'
+#!/usr/bin/env bash
+case "$1 $2" in
+  "api experimental.automation.list")
+    printf '{"data": ['
+    sep=""
+    while IFS='|' read -r name cron tz runner; do
+      [[ -n "$name" ]] || continue
+      printf '%s{"name":"%s","trigger":{"cron":"%s","tz":"%s"},"action":{"command":"/x/config/opencode/scripts/%s"}}' \
+        "$sep" "$name" "$cron" "$tz" "$runner"
+      sep=","
+    done < "$AH_SPEC_FIXTURE"
+    printf ']}\n'
+    ;;
+  "mcp list")
+    printf '✓ calendar  connected\n✓ tasks  connected\n✓ github  connected\n✓ gmail  connected\n'
+    ;;
+  *) exit 0 ;;
+esac
+EOF
+  cat >"$bin/systemctl" <<'EOF'
+#!/usr/bin/env bash
+case "$*" in
+  *"--user show opencode.service -p NRestarts"*) echo 0 ;;
+  *"show reboot-window.timer -p LastTriggerUSec"*) echo "Sun 2026-12-13 04:30:00 EST" ;;
+  *"show server-maintenance.timer -p LastTriggerUSec"*) echo "Sun 2026-12-06 05:00:00 EST" ;;
+  *"show apt-daily-upgrade.timer -p LastTriggerUSec"*) echo "Mon 2026-12-07 06:00:00 EST" ;;
+  *"--failed"*) echo "" ;;
+  *) echo active ;;
+esac
+EOF
+  cat >"$bin/journalctl" <<'EOF'
+#!/usr/bin/env bash
+echo "kernel boot line"
+EOF
+  cat >"$bin/tailscale" <<'EOF'
+#!/usr/bin/env bash
+echo '{"BackendState": "Running"}'
+EOF
+  cat >"$bin/docker" <<'EOF'
+#!/usr/bin/env bash
+exit 0
+EOF
+  cat >"$bin/apt" <<'EOF'
+#!/usr/bin/env bash
+exit 0
+EOF
+  cat >"$bin/logger" <<'EOF'
+#!/usr/bin/env bash
+exit 0
+EOF
+  cat >"$bin/apt-check-stub" <<'EOF'
+#!/usr/bin/env bash
+echo "0;0"
+EOF
+  cat >"$bin/df" <<'EOF'
+#!/usr/bin/env bash
+case "$2" in
+  -i)
+    printf 'Filesystem Type Inodes IUsed IFree IUse%% Mounted on\n'
+    printf '/dev/sda1 ext4 1000000 100000 900000 10%% /\n'
+    ;;
+  *)
+    printf 'Filesystem Type 1K-blocks Used Available Use%% Mounted on\n'
+    printf '/dev/sda1 ext4 104857600 37748736 67108864 36%% /\n'
+    printf '/dev/sdb1 exfat 976486400 118489088 858231808 13%% /mnt/t7\n'
+    ;;
+esac
+EOF
+  chmod +x "$bin"/*
+}
+
+run_check() { # fixture-dir (informational) -> sets OUT, RC
+  local _fixture="$1"
+  (
+    export HOME="$HOME_DIR"
+    export PATH="$FIXTURE/bin:$PATH"
+    export AUTOMATION_HEALTH_STATE_ROOT="$STATE/automation-health"
+    export AUTOMATION_HEALTH_NOW="${AH_NOW:?}"
+    export AUTOMATION_HEALTH_APT_CHECK="$FIXTURE/bin/apt-check-stub"
+    export AUTOMATION_HEALTH_RUN_DIR="$FIXTURE/run"
+    export AUTOMATION_HEALTH_PROC_DIR="$FIXTURE/proc"
+    export AUTOMATION_HEALTH_BACKUP_DIR="$HOME_DIR/Projects/backup-manager"
+    export AH_SPEC_FIXTURE="$FIXTURE/spec.txt"
+    mkdir -p "$FIXTURE/run" "$FIXTURE/proc"
+    printf 'MemTotal:  16000000 kB\nMemAvailable:  8000000 kB\nSwapTotal:  2000000 kB\nSwapFree:  2000000 kB\n' \
+      >"$FIXTURE/proc/meminfo"
+    printf '%s\n' "${SPEC_ENTRIES[@]}" >"$FIXTURE/spec.txt"
+    "$CHECKER" --check
+  )
+  RC=$?
+  OUT="$(jq -c '{ids: [.findings[].id], kind}' \
+    "$STATE/automation-health/last-report.json" 2>/dev/null || echo '{}')"
+}
+
+findings_raw() { # fixture -> raw findings array text
+  jq -c '.findings' "$STATE/automation-health/last-report.json" 2>/dev/null
+}
+
+# Seed the first-seen baseline far in the past so every automation is judged.
+seed_baseline() {
+  mkdir -p "$STATE/automation-health"
+  printf '{"firstSeen": {"Sale Watch scan": "2026-11-01", "GitHub Security Issues review": "2026-11-01", "Cyber Security Morning Brief": "2026-11-01", "Weekly Market Wrap": "2026-11-01", "Morning Brief": "2026-11-01", "GitHub Standards Audit": "2026-11-01", "Automation Health": "2026-11-01"}, "open": {}, "resolved": []}\n' \
+    >"$STATE/automation-health/alerts.json"
+}
+
+write_state() { # slug json
+  mkdir -p "$STATE/$1"
+  printf '%s\n' "$2" >"$STATE/$1/run-state.json"
+}
+
+# ---------------------------------------------------------------------------
+# Cases
+# ---------------------------------------------------------------------------
+
+# 1. A healthy Saturday: the weekday-only Cybersecurity Brief and the weekly
+#    Market Wrap are both judged on Friday and find completed states there.
+make_fixture healthy-saturday "$SATURDAY"
+make_stubs "$FIXTURE/bin"
+seed_baseline
+write_state sale-watch "{\"last_completed\": \"$SATURDAY\"}"
+# GitHub Security Issues is Monday-only; its most recent expected day is the
+# previous Monday (2026-12-07), so a completed state for that day is healthy.
+write_state github-security '{"date": "2026-12-07", "status": "completed"}'
+write_state cyber-security-brief "{\"last_completed\": \"$FRIDAY\"}"
+write_state weekly-market-wrap "{\"last_completed\": \"$FRIDAY\"}"
+write_state morning-brief "{\"date\": \"$SATURDAY\", \"status\": \"sent\"}"
+write_state github-audit "{\"date\": \"$FIRST\", \"status\": \"completed\"}"
+write_state automation-health "{\"date\": \"$FRIDAY\", \"status\": \"completed\"}"
+AH_NOW="$SATURDAY 11:00"
+run_check healthy-saturday
+assert_exit "healthy Saturday exits 0 (nothing to report)" 0 "$RC"
+assert_absent_finding "no missed finding on a healthy Saturday" "missed" "$OUT"
+
+# 2. A missed daily run: Morning Brief's state still shows yesterday.
+make_fixture missed-brief "$MONDAY"
+make_stubs "$FIXTURE/bin"
+seed_baseline
+write_state sale-watch "{\"last_completed\": \"$MONDAY\"}"
+write_state github-security '{"date": "2026-12-07", "status": "completed"}'
+write_state cyber-security-brief "{\"last_completed\": \"$MONDAY\"}"
+write_state weekly-market-wrap "{\"last_completed\": \"$FRIDAY\"}"
+write_state morning-brief "{\"date\": \"$SUNDAY\", \"status\": \"sent\"}"
+write_state github-audit "{\"date\": \"$FIRST\", \"status\": \"completed\"}"
+write_state automation-health "{\"date\": \"$SUNDAY\", \"status\": \"completed\"}"
+AH_NOW="$MONDAY 11:00"
+run_check missed-brief
+assert_exit "missed run exits 10" 10 "$RC"
+assert_finding "missed Morning Brief is reported with its expected day" \
+  "automation:morning-brief:$MONDAY" "$OUT"
+
+# 3. The monthly audit is judged on the 1st, even on the 2nd.
+make_fixture second-of-month "$SECOND"
+make_stubs "$FIXTURE/bin"
+seed_baseline
+write_state sale-watch "{\"last_completed\": \"$SECOND\"}"
+write_state github-security '{"date": "2026-12-07", "status": "completed"}'
+write_state cyber-security-brief "{\"last_completed\": \"$SECOND\"}"
+write_state weekly-market-wrap "{\"last_completed\": \"$FRIDAY\"}"
+write_state morning-brief "{\"date\": \"$SECOND\", \"status\": \"sent\"}"
+write_state automation-health "{\"date\": \"2026-12-01\", \"status\": \"completed\"}"
+# GitHub Audit has no state file at all -> missed for 2026-12-01.
+AH_NOW="$SECOND 11:00"
+run_check second-of-month
+assert_finding "GitHub Audit judged on the 1st when run on the 2nd" \
+  "automation:github-standards-audit:$FIRST" "$OUT"
+
+# 4. A completed state carrying lastError means the final retry failed.
+make_fixture final-retry-failed "$SATURDAY"
+make_stubs "$FIXTURE/bin"
+seed_baseline
+write_state sale-watch "{\"last_completed\": \"$SATURDAY\"}"
+write_state github-security '{"date": "2026-12-07", "status": "completed"}'
+write_state cyber-security-brief "{\"last_completed\": \"$FRIDAY\"}"
+write_state weekly-market-wrap "{\"last_completed\": \"$FRIDAY\"}"
+write_state morning-brief "{\"date\": \"$SATURDAY\", \"status\": \"sent\"}"
+write_state github-audit "{\"date\": \"$FIRST\", \"status\": \"completed\", \"lastError\": \"no GH_TOKEN; not running\"}"
+write_state automation-health "{\"date\": \"$FRIDAY\", \"status\": \"completed\"}"
+AH_NOW="$SATURDAY 11:00"
+run_check final-retry-failed
+assert_finding "completed-with-lastError is a failure" \
+  "automation:github-standards-audit:$FIRST" "$OUT"
+
+# 5. Started but never finished.
+make_fixture unfinished "$SATURDAY"
+make_stubs "$FIXTURE/bin"
+seed_baseline
+write_state sale-watch "{\"last_completed\": \"$SATURDAY\"}"
+write_state github-security '{"date": "2026-12-07", "status": "completed"}'
+write_state cyber-security-brief "{\"last_completed\": \"$FRIDAY\"}"
+write_state weekly-market-wrap "{\"last_completed\": \"$FRIDAY\"}"
+write_state morning-brief "{\"date\": \"$SATURDAY\", \"status\": \"started\"}"
+write_state github-audit "{\"date\": \"$FIRST\", \"status\": \"completed\"}"
+write_state automation-health "{\"date\": \"$FRIDAY\", \"status\": \"completed\"}"
+AH_NOW="$SATURDAY 11:00"
+run_check unfinished
+assert_finding "started-but-not-finished is a failure" \
+  "automation:morning-brief:$SATURDAY" "$OUT"
+
+# 6. An unrecognized state shape is a warning, never silent.
+make_fixture unknown-shape "$SATURDAY"
+make_stubs "$FIXTURE/bin"
+seed_baseline
+write_state sale-watch "{\"last_completed\": \"$SATURDAY\"}"
+write_state github-security '{"date": "2026-12-07", "status": "completed"}'
+write_state cyber-security-brief "{\"last_completed\": \"$FRIDAY\"}"
+write_state weekly-market-wrap "{\"last_completed\": \"$FRIDAY\"}"
+write_state morning-brief "{\"date\": \"$SATURDAY\", \"status\": \"sent\"}"
+write_state github-audit "{\"date\": \"$FIRST\", \"status\": \"completed\"}"
+write_state automation-health '{"weird": true}'
+AH_NOW="$SATURDAY 11:00"
+run_check unknown-shape
+assert_finding "unrecognized state shape is reported" \
+  "automation:automation-health:state-shape" "$OUT"
+
+# 7. Dedup: the same finding on a second run is not notify-worthy again.
+make_fixture dedup "$MONDAY"
+make_stubs "$FIXTURE/bin"
+seed_baseline
+write_state sale-watch "{\"last_completed\": \"$SATURDAY\"}"
+write_state github-security '{"date": "2026-12-07", "status": "completed"}'
+write_state cyber-security-brief "{\"last_completed\": \"$FRIDAY\"}"
+write_state weekly-market-wrap "{\"last_completed\": \"$FRIDAY\"}"
+write_state morning-brief "{\"date\": \"$SUNDAY\", \"status\": \"sent\"}"
+write_state github-audit "{\"date\": \"$FIRST\", \"status\": \"completed\"}"
+write_state automation-health "{\"date\": \"$FRIDAY\", \"status\": \"completed\"}"
+AH_NOW="$MONDAY 11:00"
+run_check dedup # first run: notify-worthy (exit 10)
+assert_exit "first sighting of a missed run exits 10" 10 "$RC"
+# The skill would now send and run --mark-sent; simulate it.
+(
+  export HOME="$HOME_DIR" PATH="$FIXTURE/bin:$PATH"
+  export AUTOMATION_HEALTH_STATE_ROOT="$STATE/automation-health"
+  export AUTOMATION_HEALTH_NOW="$MONDAY 11:00"
+  export AUTOMATION_HEALTH_APT_CHECK="$FIXTURE/bin/apt-check-stub"
+  export AUTOMATION_HEALTH_RUN_DIR="$FIXTURE/run"
+  export AUTOMATION_HEALTH_PROC_DIR="$FIXTURE/proc"
+  export AUTOMATION_HEALTH_BACKUP_DIR="$HOME_DIR/Projects/backup-manager"
+  export AH_SPEC_FIXTURE="$FIXTURE/spec.txt"
+  "$CHECKER" --mark-sent >/dev/null
+)
+run_check dedup # second run: same finding, already notified
+assert_exit "already-notified finding does not re-alert" 0 "$RC"
+
+# 8. One reminder after 3 days: backdate the last notification.
+make_fixture reminder "$MONDAY"
+make_stubs "$FIXTURE/bin"
+seed_baseline
+write_state sale-watch "{\"last_completed\": \"$MONDAY\"}"
+write_state github-security '{"date": "2026-12-07", "status": "completed"}'
+write_state cyber-security-brief "{\"last_completed\": \"$MONDAY\"}"
+write_state weekly-market-wrap "{\"last_completed\": \"$FRIDAY\"}"
+write_state morning-brief "{\"date\": \"$SUNDAY\", \"status\": \"sent\"}"
+write_state github-audit "{\"date\": \"$FIRST\", \"status\": \"completed\"}"
+write_state automation-health "{\"date\": \"$SUNDAY\", \"status\": \"completed\"}"
+AH_NOW="$MONDAY 11:00"
+run_check reminder # first run records the finding
+(
+  export HOME="$HOME_DIR" PATH="$FIXTURE/bin:$PATH"
+  export AUTOMATION_HEALTH_STATE_ROOT="$STATE/automation-health"
+  export AUTOMATION_HEALTH_NOW="$MONDAY 11:00"
+  "$CHECKER" --mark-sent >/dev/null
+)
+# Backdate the notification by 4 days and re-check with a later clock.
+jq --arg d "2026-12-10 11:00:00" --arg id "automation:morning-brief:$MONDAY" \
+  '.open[$id].lastNotified = $d' \
+  "$STATE/automation-health/alerts.json" >"$STATE/automation-health/alerts.json.tmp" &&
+  mv "$STATE/automation-health/alerts.json.tmp" "$STATE/automation-health/alerts.json"
+AH_NOW="$MONDAY 15:00"
+run_check reminder
+assert_exit "finding older than 3 days reminds (exits 10)" 10 "$RC"
+
+# 9. The Sunday all-clear: healthy day, all-clear on by default.
+make_fixture all-clear "$SUNDAY"
+make_stubs "$FIXTURE/bin"
+seed_baseline
+write_state sale-watch "{\"last_completed\": \"$SUNDAY\"}"
+write_state github-security '{"date": "2026-12-07", "status": "completed"}'
+write_state cyber-security-brief "{\"last_completed\": \"$FRIDAY\"}"
+write_state weekly-market-wrap "{\"last_completed\": \"$FRIDAY\"}"
+write_state morning-brief "{\"date\": \"$SUNDAY\", \"status\": \"sent\"}"
+write_state github-audit "{\"date\": \"$FIRST\", \"status\": \"completed\"}"
+write_state automation-health "{\"date\": \"$SATURDAY\", \"status\": \"completed\"}"
+AH_NOW="$SUNDAY 11:00"
+run_check all-clear
+assert_exit "Sunday all-clear exits 10" 10 "$RC"
+assert_contains "all-clear report kind" '"kind":"all-clear"' "$OUT"
+email_out="$(
+  export HOME="$HOME_DIR" PATH="$FIXTURE/bin:$PATH"
+  export AUTOMATION_HEALTH_STATE_ROOT="$STATE/automation-health"
+  export AUTOMATION_HEALTH_NOW="$SUNDAY 11:00"
+  "$CHECKER" --print-email 2>/dev/null
+)"
+assert_contains "all-clear subject" "All clear, week of December 13" "$email_out"
+assert_contains "all-clear lists every automation" "GitHub Standards Audit" "$email_out"
+assert_contains "all-clear lists timers" "reboot-window.timer" "$email_out"
+
+# 10. All-clear off: the same healthy Sunday sends nothing.
+make_fixture all-clear-off "$SUNDAY"
+make_stubs "$FIXTURE/bin"
+seed_baseline
+mkdir -p "$STATE/automation-health"
+printf '{"weekly_all_clear": false}\n' >"$STATE/automation-health/config.json"
+write_state sale-watch "{\"last_completed\": \"$SUNDAY\"}"
+write_state github-security '{"date": "2026-12-07", "status": "completed"}'
+write_state cyber-security-brief "{\"last_completed\": \"$FRIDAY\"}"
+write_state weekly-market-wrap "{\"last_completed\": \"$FRIDAY\"}"
+write_state morning-brief "{\"date\": \"$SUNDAY\", \"status\": \"sent\"}"
+write_state github-audit "{\"date\": \"$FIRST\", \"status\": \"completed\"}"
+write_state automation-health "{\"date\": \"$SATURDAY\", \"status\": \"completed\"}"
+AH_NOW="$SUNDAY 11:00"
+run_check all-clear-off
+assert_exit "all-clear disabled exits 0 (silent)" 0 "$RC"
+
+# 11. Dry run never writes state.
+make_fixture dry-run "$MONDAY"
+make_stubs "$FIXTURE/bin"
+seed_baseline
+write_state morning-brief "{\"date\": \"$SUNDAY\", \"status\": \"sent\"}" # stale on Monday
+write_state sale-watch "{\"last_completed\": \"$MONDAY\"}"
+write_state github-security '{"date": "2026-12-07", "status": "completed"}'
+write_state cyber-security-brief "{\"last_completed\": \"$MONDAY\"}"
+write_state weekly-market-wrap "{\"last_completed\": \"$FRIDAY\"}"
+write_state github-audit "{\"date\": \"$FIRST\", \"status\": \"completed\"}"
+write_state automation-health "{\"date\": \"$SUNDAY\", \"status\": \"completed\"}"
+AH_NOW="$MONDAY 11:00"
+state_before="$(cat "$STATE/automation-health/run-state.json")"
+dry_out="$(
+  export HOME="$HOME_DIR" PATH="$FIXTURE/bin:$PATH"
+  export AUTOMATION_HEALTH_STATE_ROOT="$STATE/automation-health"
+  export AUTOMATION_HEALTH_NOW="$MONDAY 11:00"
+  export AUTOMATION_HEALTH_APT_CHECK="$FIXTURE/bin/apt-check-stub"
+  export AUTOMATION_HEALTH_RUN_DIR="$FIXTURE/run"
+  export AUTOMATION_HEALTH_PROC_DIR="$FIXTURE/proc"
+  export AUTOMATION_HEALTH_BACKUP_DIR="$HOME_DIR/Projects/backup-manager"
+  export AH_SPEC_FIXTURE="$FIXTURE/spec.txt"
+  "$CHECKER" --check --dry-run 2>/dev/null
+)"
+assert_contains "dry run reports its findings count" "finding" "$dry_out"
+state_after="$(cat "$STATE/automation-health/run-state.json")"
+if [[ "$state_before" == "$state_after" ]]; then
+  pass "dry run writes no state"
+else
+  FAIL_DETAIL="run-state.json changed during the dry run"
+  fail "dry run writes no state"
+fi
+
+# 12. Alert email for a real finding: subject says Action needed.
+make_fixture alert-email "$MONDAY"
+make_stubs "$FIXTURE/bin"
+seed_baseline
+write_state morning-brief "{\"date\": \"$SUNDAY\", \"status\": \"sent\"}"
+write_state sale-watch "{\"last_completed\": \"$MONDAY\"}"
+write_state github-security '{"date": "2026-12-07", "status": "completed"}'
+write_state cyber-security-brief "{\"last_completed\": \"$MONDAY\"}"
+write_state weekly-market-wrap "{\"last_completed\": \"$FRIDAY\"}"
+write_state github-audit "{\"date\": \"$FIRST\", \"status\": \"completed\"}"
+write_state automation-health "{\"date\": \"$SUNDAY\", \"status\": \"completed\"}"
+AH_NOW="$MONDAY 11:00"
+run_check alert-email
+assert_exit "alert run exits 10" 10 "$RC"
+email_out="$(
+  export HOME="$HOME_DIR" PATH="$FIXTURE/bin:$PATH"
+  export AUTOMATION_HEALTH_STATE_ROOT="$STATE/automation-health"
+  export AUTOMATION_HEALTH_NOW="$MONDAY 11:00"
+  "$CHECKER" --print-email 2>/dev/null
+)"
+assert_contains "alert subject names the day" "Action needed, Monday, December 14" "$email_out"
+assert_contains "alert body names the missed run" "Morning Brief: no clean completed run" "$email_out"
+assert_contains "alert body includes a Try hint" "Try: tail" "$email_out"
+
+# 13. Guard: completed day is a no-op (exit 2), fresh day starts.
+make_fixture guard
+make_stubs "$FIXTURE/bin"
+mkdir -p "$STATE/automation-health"
+printf '{"date": "%s", "status": "completed", "outcome": "ok", "attempts": 1}\n' "$MONDAY" \
+  >"$STATE/automation-health/run-state.json"
+guard_out="$(
+  export HOME="$HOME_DIR" PATH="$FIXTURE/bin:$PATH"
+  export AUTOMATION_HEALTH_STATE_ROOT="$STATE/automation-health"
+  export AUTOMATION_HEALTH_NOW="$MONDAY 11:00"
+  "$CHECKER" --guard 2>/dev/null
+)"
+assert_exit "guard on a completed day exits 2" 2 "$?"
+assert_contains "guard no-op message" "already completed" "$guard_out"
+
+# Summary
+printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
+rm -rf "$FIXTURE_ROOT"
+((FAIL == 0))
