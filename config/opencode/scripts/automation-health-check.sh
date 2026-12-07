@@ -1,0 +1,1668 @@
+#!/usr/bin/env bash
+# Automation Health checker — the deterministic watchdog for the scheduled
+# OpenCode automations and the home server. Runs every check itself, writes
+# its findings to last-report.json, and exits 10 only when something is
+# notify-worthy; the model is involved only to send the alert email (see
+# skills/automation-health). Called by run-automation-health.sh; the modes
+# and file formats are documented in ../README.md (Automation Health).
+#
+# Modes:
+#   --guard            mark the day started (exit 2 if already completed)
+#   --check            run every check; exit 10 when notify-worthy
+#   --mark-sent        record notified findings, close the day (after send)
+#   --fallback         last-fire fallback: write PENDING-ALERT.txt, journal,
+#                      close the day (optional --message for a crash report)
+#   --print-email      print SUBJECT/BODY/HTML from last-report.json
+#   --dry-run          with --check/--print-email: never write any state
+#   --force-alert-test canned finding in an isolated state root
+#
+# Overrides for tests: AUTOMATION_HEALTH_STATE_ROOT (state directory),
+# AUTOMATION_HEALTH_NOW ("YYYY-MM-DD HH:MM[:SS]"),
+# AUTOMATION_HEALTH_BACKUP_DIR (backup-manager checkout).
+set -u -o pipefail
+
+ET_TZ="America/New_York"
+GRACE_MINUTES=30
+HUNG_RUN_SECONDS=$((90 * 60))
+LOG_SIZE_LIMIT=$((50 * 1024 * 1024))
+REMINDER_AFTER_SECONDS=$((3 * 86400))
+
+MODE=""
+DRY_RUN=0
+FORCE_TEST=0
+FALLBACK_MESSAGE=""
+
+usage() {
+  sed -n '2,30p' "$0" | sed 's/^# \{0,1\}//'
+  exit 2
+}
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --guard | --check | --mark-sent | --fallback | --print-email)
+      MODE="$1"
+      ;;
+    --dry-run) DRY_RUN=1 ;;
+    --force-alert-test) FORCE_TEST=1 ;;
+    --message)
+      shift
+      FALLBACK_MESSAGE="${1:-}"
+      ;;
+    -h | --help) usage ;;
+    *)
+      printf 'unknown option: %s\n' "$1" >&2
+      usage
+      ;;
+  esac
+  shift
+done
+[[ -n "$MODE" ]] || usage
+
+# ---------------------------------------------------------------------------
+# Paths and time
+# ---------------------------------------------------------------------------
+
+et() { TZ="$ET_TZ" date "$@"; }
+
+if [[ -n "${AUTOMATION_HEALTH_NOW:-}" ]]; then
+  NOW_STR="$AUTOMATION_HEALTH_NOW"
+else
+  NOW_STR="$(et '+%F %T')"
+fi
+NOW_EPOCH="$(et -d "$NOW_STR" +%s)" || exit 1
+TODAY="$(et -d "$NOW_STR" '+%F')" || exit 1
+
+STATE_ROOT="${AUTOMATION_HEALTH_STATE_ROOT:-$HOME/.local/state/automation-health}"
+if [[ "$FORCE_TEST" == 1 ]]; then
+  STATE_ROOT="$STATE_ROOT/test"
+fi
+mkdir -p "$STATE_ROOT"
+RUN_STATE="$STATE_ROOT/run-state.json"
+ALERTS="$STATE_ROOT/alerts.json"
+REPORT="$STATE_ROOT/last-report.json"
+PENDING="$STATE_ROOT/PENDING-ALERT.txt"
+CONFIG="$STATE_ROOT/config.json"
+
+DOTFILES_DIR="$(cat "$HOME/.dotfiles_path" 2>/dev/null || echo "$HOME/Projects/dotfiles")"
+SPEC_FILE="$DOTFILES_DIR/config/opencode/scripts/provision-automations.sh"
+BACKUP_DIR="${AUTOMATION_HEALTH_BACKUP_DIR:-$HOME/Projects/backup-manager}"
+
+# System-source overrides keep the fixture tests deterministic.
+APT_CHECK="${AUTOMATION_HEALTH_APT_CHECK:-/usr/lib/update-notifier/apt-check}"
+RUN_DIR="${AUTOMATION_HEALTH_RUN_DIR:-/run}"
+PROC_DIR="${AUTOMATION_HEALTH_PROC_DIR:-/proc}"
+
+command -v jq >/dev/null 2>&1 || {
+  printf 'jq is required\n' >&2
+  exit 1
+}
+
+WORK="$(mktemp -d "${TMPDIR:-/tmp}/automation-health.XXXXXX")"
+FINDINGS="$WORK/findings.jsonl"
+AUTOMATIONS="$WORK/automations.jsonl"
+TIMERS_DATA="$WORK/timers.jsonl"
+MCP_DATA="$WORK/mcp.jsonl"
+SYSTEM_DATA="$WORK/system.jsonl"
+BACKUPS_DATA="$WORK/backups.json"
+CHECKS=0
+trap 'rm -rf "$WORK"' EXIT
+
+log() { printf '[%s] %s\n' "$(et '+%F %T %z')" "$*" >>"$STATE_ROOT/run.log"; }
+
+# ---------------------------------------------------------------------------
+# Config (optional; defaults apply when the file is absent)
+# ---------------------------------------------------------------------------
+
+cfg() { # key default
+  if [[ -s "$CONFIG" ]]; then
+    local v
+    # has() rather than "// empty": a false value must survive.
+    v="$(jq -r --arg k "$1" 'if has($k) then (.[$k] | tostring) else "" end' \
+      "$CONFIG" 2>/dev/null)"
+    if [[ -n "$v" && "$v" != "null" ]]; then
+      printf '%s' "$v"
+      return
+    fi
+  fi
+  printf '%s' "$2"
+}
+cfg_list() { # key -> newline-separated array items (empty when absent)
+  if [[ -s "$CONFIG" ]]; then
+    jq -r --arg k "$1" '.[$k] // [] | .[]' "$CONFIG" 2>/dev/null || true
+  fi
+}
+WEEKLY_ALL_CLEAR="$(cfg weekly_all_clear true)"
+THRESH_DISK_WARN="$(cfg disk_warn_pct 80)"
+THRESH_DISK_CRIT="$(cfg disk_crit_pct 90)"
+THRESH_DISK_MIN_FREE_GIB="$(cfg disk_min_free_gib 5)"
+THRESH_INODE_WARN="$(cfg inode_warn_pct 90)"
+THRESH_INODE_CRIT="$(cfg inode_crit_pct 97)"
+THRESH_MEM_WARN="$(cfg mem_warn_pct 15)"
+THRESH_MEM_CRIT="$(cfg mem_crit_pct 7)"
+THRESH_SWAP_WARN="$(cfg swap_warn_pct 50)"
+THRESH_SWAP_CRIT="$(cfg swap_crit_pct 80)"
+
+# ---------------------------------------------------------------------------
+# Finding and record helpers
+# ---------------------------------------------------------------------------
+
+add_finding() { # id severity title detail hint
+  jq -cn --arg id "$1" --arg sev "$2" --arg title "$3" \
+    --arg detail "$4" --arg hint "$5" \
+    '{id: $id, severity: $sev, title: $title, detail: $detail, hint: $hint}' \
+    >>"$FINDINGS"
+}
+
+sysfact() { # key value
+  jq -cn --arg k "$1" --arg v "$2" '{($k): $v}' >>"$SYSTEM_DATA"
+}
+
+check_ran() { CHECKS=$((CHECKS + 1)); }
+
+# Run a check function; a check that itself errors becomes a "could not run"
+# warning, never a pass and never a stop for the other checks.
+run_check() { # name function
+  local name="$1" fn="$2"
+  check_ran
+  if ! "$fn"; then
+    add_finding "check:$name:could-not-run" warning \
+      "$name check could not run" \
+      "The check itself failed; the rest of the audit still ran, but this area is unverified this run." \
+      "Investigate manually; the underlying error is in the checker's log."
+    log "check $name failed"
+  fi
+}
+
+# ---------------------------------------------------------------------------
+# Cron handling
+# ---------------------------------------------------------------------------
+
+# Print the values a cron field matches, as a space-separated list.
+# Supports "*", lists, ranges "a-b", and steps "a/b", "*/b", "a-b/b".
+cron_field_values() { # field max
+  local field="$1" max="$2" part a b step v out=""
+  if [[ "$field" == "*" ]]; then
+    seq 0 "$max" | tr '\n' ' '
+    return
+  fi
+  IFS=',' read -ra parts <<<"$field"
+  for part in "${parts[@]}"; do
+    step=1
+    if [[ "$part" == *"*/"* ]]; then
+      step="${part#*/}"
+      for ((v = 0; v <= max; v += step)); do out+=" $v"; done
+    elif [[ "$part" == */* && "$part" != -*/* && "$part" != *-*/ ]]; then
+      a="${part%%/*}"
+      step="${part#*/}"
+      for ((v = a; v <= max; v += step)); do out+=" $v"; done
+    elif [[ "$part" == *-* ]]; then
+      a="${part%%-*}"
+      b="${part#*-}"
+      if [[ "$b" == */* ]]; then
+        step="${b#*/}"
+        b="${b%%/*}"
+      fi
+      for ((v = a; v <= b; v += step)); do out+=" $v"; done
+    else
+      out+=" $part"
+    fi
+  done
+  printf '%s\n' "${out# }"
+}
+
+cron_field_matches() { # field value
+  local list v
+  list="$(cron_field_values "$1" 300)"
+  for v in $list; do
+    [[ "$v" == "$2" ]] && return 0
+  done
+  return 1
+}
+
+cron_field_matches_dow() { # field dval (0=Sunday..6)
+  local list v
+  list="$(cron_field_values "$1" 7)"
+  for v in $list; do
+    [[ "$v" == "$2" ]] && return 0
+    [[ "$v" == "7" && "$2" == "0" ]] && return 0
+  done
+  return 1
+}
+
+# Last matching hour:minute of a cron entry on a given ET date; empty when
+# the day has no matching fire (weekday-only, monthly, and so on).
+cron_last_fire_on_day() { # cron date
+  local cron="$1" day="$2" mi h dom mon dow
+  read -r mi h dom mon dow <<<"$cron"
+  local mins hours hh mm dnum mnum wnum
+  dnum="$(et -d "$day" '+%-d')"
+  mnum="$(et -d "$day" '+%-m')"
+  wnum="$(($(et -d "$day" '+%u') % 7))" # Mon..Sun -> 1..6,0
+  read -ra mins <<<"$(cron_field_values "$mi" 59)"
+  read -ra hours <<<"$(cron_field_values "$h" 23)"
+  for hh in $(printf '%s\n' "${hours[@]}" | sort -rn); do
+    for mm in $(printf '%s\n' "${mins[@]}" | sort -rn); do
+      if cron_field_matches "$dom" "$dnum" && cron_field_matches "$mon" "$mnum" &&
+        cron_field_matches_dow "$dow" "$wnum"; then
+        printf '%02d:%02d\n' "$hh" "$mm"
+        return
+      fi
+    done
+  done
+  return 1
+}
+
+# The most recent ET date whose *last* scheduled fire plus the grace period
+# is already in the past. Walks back far enough for monthly schedules.
+expected_day_for() { # cron -> date
+  local cron="$1" i d t fire_epoch
+  for ((i = 0; i <= 40; i++)); do
+    d="$(et -d "$TODAY -$i days" '+%F')"
+    t="$(cron_last_fire_on_day "$cron" "$d")" || continue
+    fire_epoch="$(et -d "$d $t +$GRACE_MINUTES minutes" +%s)"
+    if ((fire_epoch <= NOW_EPOCH)); then
+      printf '%s\n' "$d"
+      return
+    fi
+  done
+  return 1
+}
+
+# Like expected_day_for but starting the walk yesterday, for the watchdog
+# judging itself: today's own run is in progress, not missing.
+previous_expected_day_for() { # cron -> date
+  local cron="$1" i d t fire_epoch
+  for ((i = 1; i <= 40; i++)); do
+    d="$(et -d "$TODAY -$i days" '+%F')"
+    t="$(cron_last_fire_on_day "$cron" "$d")" || continue
+    fire_epoch="$(et -d "$d $t +$GRACE_MINUTES minutes" +%s)"
+    if ((fire_epoch <= NOW_EPOCH)); then
+      printf '%s\n' "$d"
+      return
+    fi
+  done
+  return 1
+}
+
+# ---------------------------------------------------------------------------
+# Automation spec
+# ---------------------------------------------------------------------------
+
+# Read the spec array from provision-automations.sh; one "name|cron|tz|runner"
+# line per automation. The schedule lives there so new automations are
+# watched automatically.
+read_spec() {
+  sed -n '/^spec=(/,/^)/p' "$SPEC_FILE" 2>/dev/null |
+    grep -E '^[[:space:]]*"[^"]+\|[^"]+\|[^"]+\|[^"]+"[[:space:]]*$' |
+    sed -E 's/^[[:space:]]*"//; s/"[[:space:]]*$//'
+}
+
+automation_slug() { # name -> state-dir-style slug
+  printf '%s\n' "${1// /-}" | tr '[:upper:]' '[:lower:]'
+}
+
+first_seen_of() { # name -> date (records today when new)
+  local name="$1" seen
+  if [[ "$DRY_RUN" == 1 ]]; then
+    # A dry run never records, so an unseen automation is treated as
+    # first-seen today: the same judgment the real first run would make.
+    jq -r --arg n "$name" '.firstSeen[$n] // ""' "$ALERTS" 2>/dev/null
+    return
+  fi
+  seen="$(jq -r --arg n "$name" '.firstSeen[$n] // ""' "$ALERTS" 2>/dev/null)"
+  if [[ -z "$seen" ]]; then
+    seen="$TODAY"
+    local tmp="$ALERTS.tmp"
+    jq --arg n "$name" --arg d "$TODAY" '.firstSeen[$n] = $d' "$ALERTS" \
+      >"$tmp" 2>/dev/null && mv "$tmp" "$ALERTS"
+  fi
+  printf '%s\n' "$seen"
+}
+
+# ---------------------------------------------------------------------------
+# Per-automation checks
+# ---------------------------------------------------------------------------
+
+check_automation() { # name cron tz runner
+  local name="$1" cron="$2" tz="$3" runner="$4"
+  local slug runner_path sd state_file expected
+  slug="$(automation_slug "$name")"
+  runner_path="$DOTFILES_DIR/config/opencode/scripts/$runner"
+
+  local rec
+  rec="$(jq -cn --arg name "$name" --arg cron "$cron" --arg tz "$tz" \
+    --arg runner "$runner" \
+    '{name: $name, cron: $cron, tz: $tz, runner: $runner,
+      expectedDay: null, stateDate: null, stateStatus: null,
+      verdict: "unknown", detail: ""}')"
+
+  # Every runner declares its state directory the same way.
+  if [[ ! -f "$runner_path" ]]; then
+    add_finding "automation:$slug:runner-missing" critical \
+      "$name: runner script missing" \
+      "The spec in provision-automations.sh names $runner, but it does not exist in the dotfiles checkout." \
+      "git pull $DOTFILES_DIR, then run provision-automations.sh"
+    jq -c '.verdict = "runner-missing"' <<<"$rec" >>"$AUTOMATIONS"
+    return
+  fi
+  local sd_line
+  sd_line="$(grep -m1 -E '^state_dir=' "$runner_path" 2>/dev/null || true)"
+  if [[ -z "$sd_line" ]]; then
+    add_finding "automation:$slug:no-state-dir" warning \
+      "$name: runner has no state_dir" \
+      "$runner does not declare a state_dir line, so its state file cannot be located." \
+      "Add state_dir=\"\$HOME/.local/state/<name>\" to the runner, following the other runners."
+    jq -c '.verdict = "no-state-dir"' <<<"$rec" >>"$AUTOMATIONS"
+    return
+  fi
+  sd="${sd_line#state_dir=}"
+  sd="${sd%\"}"
+  sd="${sd#\"}"
+  sd="${sd//\$HOME/$HOME}"
+  state_file="$sd/run-state.json"
+
+  expected="$(expected_day_for "$cron" || true)"
+  # The watchdog judges itself on its previous expected day: today's own
+  # run is in progress while this check executes.
+  if [[ "$slug" == "automation-health" && "$expected" == "$TODAY" ]]; then
+    expected="$(previous_expected_day_for "$cron" || true)"
+  fi
+  if [[ -z "$expected" ]]; then
+    add_finding "automation:$slug:no-expected-day" warning \
+      "$name: no expected run day found" \
+      "No scheduled fire for cron $cron fell within the last 40 days; the schedule may be wrong." \
+      "Check the cron expression in provision-automations.sh."
+    jq -c '.verdict = "no-expected-day"' <<<"$rec" >>"$AUTOMATIONS"
+    return
+  fi
+
+  # First-seen baseline: never judge a day before the watchdog first saw
+  # the automation. On a dry run nothing is recorded, so an unseen
+  # automation is also left unjudged.
+  local first_seen
+  first_seen="$(first_seen_of "$name")"
+  if [[ -z "$first_seen" ]] || [[ -n "$first_seen" && "$expected" < "$first_seen" ]]; then
+    jq -c --arg e "$expected" \
+      '.expectedDay = $e
+      | .verdict = "baseline"
+      | .detail = "provisioned after the expected day; no judgment yet"' \
+      <<<"$rec" >>"$AUTOMATIONS"
+    return
+  fi
+
+  rec="$(jq -c --arg e "$expected" '.expectedDay = $e' <<<"$rec")"
+  local verdict="ok" detail=""
+  local st_date="" st_status="" st_lasterror="" shape="unknown"
+
+  if [[ ! -f "$state_file" ]]; then
+    # No state file at all is a missed run, not an unknown shape; the
+    # first-seen baseline above keeps a brand-new automation quiet.
+    shape="missing"
+  elif state_json="$(jq -c . "$state_file" 2>/dev/null)"; then
+    if jq -e 'has("last_completed")' <<<"$state_json" >/dev/null; then
+      shape="last_completed"
+      st_date="$(jq -r '.last_completed' <<<"$state_json")"
+      st_status="completed"
+    elif jq -e 'has("date") and (.status == "sent" or .status == "completed")' \
+      <<<"$state_json" >/dev/null; then
+      shape="date-status"
+      st_date="$(jq -r '.date' <<<"$state_json")"
+      st_status="$(jq -r '.status' <<<"$state_json")"
+    elif jq -e 'has("date") and .status == "started"' <<<"$state_json" >/dev/null; then
+      shape="date-status"
+      st_date="$(jq -r '.date' <<<"$state_json")"
+      st_status="started"
+    fi
+    st_lasterror="$(jq -r '.lastError // ""' <<<"$state_json")"
+  else
+    state_json=""
+  fi
+
+  case "$shape" in
+    missing)
+      verdict="missed"
+      detail="no run-state file at $state_file after the expected day"
+      ;;
+    unknown)
+      verdict="unrecognized"
+      detail="the run-state file is unreadable or has a shape the watchdog does not know; the watchdog cannot verify this automation"
+      add_finding "automation:$slug:state-shape" warning \
+        "$name: unrecognized run-state shape" \
+        "The state file $state_file is missing, unreadable, or has a shape the watchdog does not know. A new automation must never end up silently unwatched." \
+        "Check the file by hand and extend the checker's recognized shapes if the automation uses a new one."
+      ;;
+    *)
+      if [[ -z "$st_date" ]]; then
+        verdict="missed"
+        detail="state file has no usable date"
+      elif [[ "$st_date" < "$expected" ]]; then
+        verdict="missed"
+        detail="state shows $st_date; expected a completed run for $expected"
+      elif [[ "$st_status" == "started" ]]; then
+        verdict="unfinished"
+        detail="state shows the day as started but never finished"
+        [[ -n "$st_lasterror" ]] && detail+="; lastError: $st_lasterror"
+      elif [[ -n "$st_lasterror" ]]; then
+        verdict="failed"
+        detail="closed the day after its final attempt failed; lastError: $st_lasterror"
+      else
+        verdict="ok"
+        detail="completed for $expected"
+      fi
+      ;;
+  esac
+
+  case "$verdict" in
+    missed | unfinished | failed)
+      add_finding "automation:$slug:$expected" critical \
+        "$name: no clean completed run for $expected" \
+        "$detail" \
+        "tail $sd/run.log"
+      ;;
+    ok)
+      # The log cross-check only refines a run the state already calls done.
+      local log_line finished_status degraded
+      log_line="$(grep -E "^\[$expected [0-9:]{8} [+-][0-9]{4}\] .* run finished \(status [0-9]+\)" \
+        "$sd/run.log" 2>/dev/null | tail -1 || true)"
+      finished_status="${log_line##*status }"
+      finished_status="${finished_status%)*}"
+      if [[ -n "$log_line" && "$finished_status" != "0" ]]; then
+        verdict="failed"
+        detail="$detail; last log line: run finished (status $finished_status)"
+        add_finding "automation:$slug:$expected" critical \
+          "$name: run for $expected exited with status $finished_status" \
+          "$detail" \
+          "tail $sd/run.log"
+      else
+        degraded="$(grep -iE "needs re-authorization|invalid_client|no GH_TOKEN|unavailable" \
+          "$sd/run.log" 2>/dev/null | grep -F "[$expected" | tail -1 || true)"
+        if [[ -n "$degraded" ]]; then
+          verdict="degraded"
+          detail="$detail; ran but a section was missing: ${degraded#*] }"
+          add_finding "automation:$slug:$expected" warning \
+            "$name: degraded run for $expected" \
+            "$detail" \
+            "tail $sd/run.log"
+        fi
+      fi
+      ;;
+  esac
+
+  # Hung run: a "run starting" line with no "run finished" after it, older
+  # than the hang threshold, while the runner's lock is still held.
+  local last_start start_line_no start_ts start_epoch
+  last_start="$(grep -n "run starting" "$sd/run.log" 2>/dev/null | tail -1 || true)"
+  if [[ -n "$last_start" ]]; then
+    start_line_no="${last_start%%:*}"
+    start_ts="${last_start#*:}"
+    if ! tail -n +"$start_line_no" "$sd/run.log" 2>/dev/null | grep -q "run finished"; then
+      start_epoch="$(et -d "${start_ts:1:19} ${start_ts:21:5}" +%s 2>/dev/null || echo 0)"
+      if [[ -e "$sd/run.lock" ]] && ! flock -n 3<"$sd/run.lock" 2>/dev/null; then
+        if ((start_epoch > 0 && NOW_EPOCH - start_epoch > HUNG_RUN_SECONDS)); then
+          add_finding "automation:$slug:hung" critical \
+            "$name: run appears hung" \
+            "A run logged its start at ${start_ts:1:19} and never logged a finish while the run.lock is still held." \
+            "Inspect the stuck process and the log: tail $sd/run.log"
+          verdict="hung"
+          detail="started ${start_ts:1:19}, never finished, lock still held"
+        fi
+      fi
+    fi
+  fi
+
+  # Runners append forever; nothing rotates the logs.
+  local log_size
+  log_size="$(stat -c %s "$sd/run.log" 2>/dev/null || echo 0)"
+  if ((log_size > LOG_SIZE_LIMIT)); then
+    add_finding "automation:$slug:log-size" warning \
+      "$name: run.log is over 50 MB" \
+      "The runner appends with tee -a and nothing rotates the file; it is now $((log_size / 1048576)) MB." \
+      "Rotate or truncate $sd/run.log, and consider adding rotation."
+  fi
+
+  jq -c --arg v "$verdict" --arg d "$detail" \
+    --arg sd "$st_date" --arg ss "$st_status" \
+    '.verdict = $v | .detail = $d | .stateDate = $sd | .stateStatus = $ss' \
+    <<<"$rec" >>"$AUTOMATIONS"
+}
+
+check_automations() {
+  local spec_line name cron tz runner
+  while IFS= read -r spec_line; do
+    [[ -n "$spec_line" ]] || continue
+    IFS='|' read -r name cron tz runner <<<"$spec_line"
+    if grep -qxF "$name" <(cfg_list ignore_automations); then
+      continue
+    fi
+    check_automation "$name" "$cron" "$tz" "$runner"
+  done < <(read_spec)
+  [[ -s "$AUTOMATIONS" ]]
+}
+
+# The service database must still contain every spec entry, unchanged.
+check_automation_list() {
+  local raw entries
+  if ! raw="$(opencode api experimental.automation.list \
+    --param "directory=$DOTFILES_DIR" 2>/dev/null)"; then
+    add_finding "automation-list:unreachable" warning \
+      "Automation list could not be read" \
+      "opencode api experimental.automation.list failed, so the service database cannot be compared with the spec." \
+      "Check that opencode.service is running, then re-run provision-automations.sh."
+    return 0
+  fi
+  entries="$(jq -c '.data // .' <<<"$raw" 2>/dev/null)" || entries=""
+  if [[ -z "$entries" || "$entries" == "null" ]]; then
+    add_finding "automation-list:unparseable" warning \
+      "Automation list could not be parsed" \
+      "The automation list response did not parse as JSON; the parser is lenient rather than guessing." \
+      "Inspect the output of: opencode api experimental.automation.list"
+    return 0
+  fi
+  local spec_line name cron tz runner slug match
+  while IFS= read -r spec_line; do
+    [[ -n "$spec_line" ]] || continue
+    IFS='|' read -r name cron tz runner <<<"$spec_line"
+    slug="$(automation_slug "$name")"
+    match="$(jq -c --arg name "$name" '[.[] | select(.name == $name)][0] // empty' \
+      <<<"$entries")"
+    if [[ -z "$match" ]]; then
+      add_finding "automation-list:missing:$slug" critical \
+        "$name: automation missing from the service" \
+        "The spec defines $name but the OpenCode service database has no such automation; the schedule was lost or reset." \
+        "Run $DOTFILES_DIR/config/opencode/scripts/provision-automations.sh"
+      continue
+    fi
+    if ! jq -e --arg cron "$cron" --arg tz "$tz" --arg runner "$runner" \
+      '.trigger.cron == $cron and .trigger.tz == $tz
+        and (.action.command | contains($runner))' <<<"$match" >/dev/null; then
+      add_finding "automation-list:drift:$slug" warning \
+        "$name: automation drifted from the spec" \
+        "The service entry for $name no longer matches cron $cron / tz $tz / runner $runner." \
+        "Run $DOTFILES_DIR/config/opencode/scripts/provision-automations.sh to restore it."
+    fi
+  done < <(read_spec)
+  return 0
+}
+
+# The MCP servers the automations depend on; gmail is the only email path.
+check_mcp() {
+  local out line server connected
+  if ! out="$(opencode mcp list 2>/dev/null)"; then
+    add_finding "mcp:unreachable" warning \
+      "MCP status could not be read" \
+      "opencode mcp list failed; the MCP connections are unverified this run." \
+      "Check that opencode.service is running."
+    return 0
+  fi
+  for server in calendar tasks github gmail; do
+    line="$(grep -E "^[^ ]+[[:space:]]+${server}[[:space:]]" <<<"$out" | head -1 || true)"
+    if [[ -z "$line" ]]; then
+      connected="unknown"
+    elif grep -q "connected" <<<"$line"; then
+      connected="yes"
+    else
+      connected="no"
+    fi
+    jq -cn --arg s "$server" --arg c "$connected" '{server: $s, connected: $c}' \
+      >>"$MCP_DATA"
+    if [[ "$connected" != "yes" ]]; then
+      if [[ "$server" == "gmail" ]]; then
+        add_finding "mcp:gmail:down" critical \
+          "Gmail MCP server is not connected" \
+          "The machine-local Gmail server is the only way the automations (and this alert) can send email." \
+          "Check opencode mcp list, then re-run the /mcps sign-in for gmail."
+      else
+        add_finding "mcp:$server:down" warning \
+          "$server MCP server is not connected" \
+          "Automations that use it will run degraded or fail." \
+          "Check opencode mcp list, then re-run the /mcps sign-in for $server."
+      fi
+    fi
+  done
+  if ! grep -q "connected" <<<"$out"; then
+    add_finding "mcp:unparseable" warning \
+      "MCP status could not be parsed" \
+      "opencode mcp list produced no recognizable lines; the parser is lenient rather than guessing." \
+      "Inspect the output of: opencode mcp list"
+  fi
+  return 0
+}
+
+# ---------------------------------------------------------------------------
+# Service and system checks
+# ---------------------------------------------------------------------------
+
+CRITICAL_UNITS="opencode.service tailscaled.service docker.service cron.service reboot-window.timer reboot-window.service"
+
+check_service() {
+  local state restarts
+  state="$(systemctl --user is-active opencode.service 2>/dev/null)" || true
+  sysfact serviceState "$state"
+  if [[ "$state" != "active" ]]; then
+    add_finding "service:opencode:inactive" critical \
+      "opencode.service is $state" \
+      "Every scheduled automation runs inside this service; with it down, nothing fires. The watchdog is inside it too, so only an independent backstop timer (planned) would notice." \
+      "Start it with: systemctl --user start opencode.service"
+  fi
+  restarts="$(systemctl --user show opencode.service -p NRestarts --value 2>/dev/null)" ||
+    restarts=""
+  sysfact serviceRestarts "${restarts:-unknown}"
+  case "$restarts" in
+    '' | *[!0-9]*)
+      add_finding "service:opencode:restarts-unknown" warning \
+        "opencode.service restart count unreadable" \
+        "systemctl --user show -p NRestarts did not return a number." \
+        "Check the unit state: systemctl --user status opencode.service"
+      ;;
+    0) ;;
+    1 | 2)
+      add_finding "service:opencode:restarts" warning \
+        "opencode.service has restarted $restarts time(s)" \
+        "Restart=on-failure means a crash loop can still look active; three or more restarts is critical." \
+        "journalctl --user -u opencode.service -n 50"
+      ;;
+    *)
+      add_finding "service:opencode:restarts-critical" critical \
+        "opencode.service has restarted $restarts times" \
+        "A crash loop looks like an active service under Restart=on-failure." \
+        "journalctl --user -u opencode.service -n 50"
+      ;;
+  esac
+  return 0
+}
+
+check_failed_units() {
+  local scope units unit critical_line="" other_lines="" n=0
+  for scope in "" "--user"; do
+    units="$(systemctl $scope --failed --no-legend --plain 2>/dev/null |
+      awk '$3 == "failed" {print $1}')" || units=""
+    while IFS= read -r unit; do
+      [[ -n "$unit" ]] || continue
+      n=$((n + 1))
+      if grep -qxF "$unit" <(cfg_list ignore_units); then
+        continue
+      fi
+      if grep -qw "$unit" <<<"$CRITICAL_UNITS"; then
+        critical_line+="$unit "
+      else
+        other_lines+="$unit "
+      fi
+    done <<<"$units"
+  done
+  sysfact failedUnits "$n"
+  if [[ -n "$critical_line" ]]; then
+    add_finding "system:failed-units:critical" critical \
+      "Critical unit(s) failed: $critical_line" \
+      "A core unit (opencode, Tailscale, Docker, cron, or the reboot-window timer) is in a failed state." \
+      "systemctl --failed; systemctl --user --failed"
+  fi
+  if [[ -n "$other_lines" ]]; then
+    add_finding "system:failed-units" warning \
+      "Failed unit(s): $other_lines" \
+      "systemd reports these units in a failed state." \
+      "systemctl --failed; systemctl --user --failed"
+  fi
+  return 0
+}
+
+# Disk on /, /home, and every other real mounted filesystem; the external
+# backup drive counts only while mounted.
+REAL_FS_EXCLUDE="^(tmpfs|devtmpfs|efivarfs|overlay|squashfs|iso9660|vfat|fusectl|fuse.*|cgroup.*)$"
+
+df_rows() { # mode: -k|-i  -> TSV fs type total used avail mount (dedup by mount)
+  local mode="$1" out
+  out="$(df -PT "$mode" 2>/dev/null)" || return 1
+  awk -v mode="$mode" 'NR > 1 && !seen[$NF]++ {print}' <<<"$out" |
+    awk '{
+        fs=$1; type=$2; total=$3; used=$4; avail=$5;
+        $1=""; $2=""; $3=""; $4=""; $5=""; $6="";
+        sub(/^ +/, "");
+        print fs "\t" type "\t" total "\t" used "\t" avail "\t" $0;
+      }'
+}
+
+collect_mounts() { # mode: disk|inodes -> JSONL per mount
+  local mode="$1" flag="-k"
+  if [[ "$mode" == "inodes" ]]; then
+    flag="-i"
+  fi
+  local type total used avail mount pct extra_mounts
+  extra_mounts="$(cfg_list extra_mounts)"
+  while IFS=$'\t' read -r _fs type total used avail mount; do
+    [[ -n "$mount" ]] || continue
+    if [[ "$type" =~ $REAL_FS_EXCLUDE ]]; then
+      grep -qxF "$mount" <<<"$extra_mounts" || continue
+    fi
+    used=${used:-0}
+    avail=${avail:-0}
+    if ((used + avail <= 0)); then
+      continue
+    fi
+    pct=$((used * 100 / (used + avail)))
+    if [[ "$mode" == "disk" ]]; then
+      jq -cn --arg m "$mount" --arg t "$type" --argjson p "$pct" \
+        --argjson free "$((avail / 1048576))" \
+        --argjson total "$((total / 1048576))" \
+        '{mount: $m, type: $t, usedPct: $p, freeGiB: $free, totalGiB: $total}'
+    else
+      jq -cn --arg m "$mount" --arg t "$type" --argjson p "$pct" \
+        '{mount: $m, type: $t, usedPct: $p}'
+    fi
+  done < <(df_rows "$flag")
+}
+
+check_disk() {
+  local json pct free mount total
+  json="$(collect_mounts disk)" || return 1
+  while IFS= read -r json; do
+    [[ -n "$json" ]] || continue
+    mount="$(jq -r '.mount' <<<"$json")"
+    pct="$(jq -r '.usedPct' <<<"$json")"
+    free="$(jq -r '.freeGiB' <<<"$json")"
+    total="$(jq -r '.totalGiB' <<<"$json")"
+    jq -c . <<<"$json" >>"$WORK/disk.jsonl"
+    # The 5 GiB floor only applies to real data volumes; a 2 GB /boot
+    # partition would otherwise read as critical every single day.
+    local floor_applies=1
+    ((total < 8)) && floor_applies=0
+    if { ((pct >= THRESH_DISK_CRIT)); } ||
+      { ((floor_applies == 1)) && ((free < THRESH_DISK_MIN_FREE_GIB)); }; then
+      add_finding "disk:$mount:critical" critical \
+        "Disk $mount is $pct% full ($free GB free)" \
+        "$mount crossed the $THRESH_DISK_CRIT%-full or $THRESH_DISK_MIN_FREE_GIB-free floor." \
+        "du -xh --max-depth=2 / 2>/dev/null | sort -rh | head -20"
+    elif ((pct >= THRESH_DISK_WARN)); then
+      add_finding "disk:$mount:warning" warning \
+        "Disk $mount is $pct% full ($free GB free)" \
+        "$mount crossed the $THRESH_DISK_WARN% warning threshold." \
+        "du -xh --max-depth=2 / 2>/dev/null | sort -rh | head -20"
+    fi
+  done <<<"$json"
+  jq -sc '{disk: .}' "$WORK/disk.jsonl" 2>/dev/null >>"$SYSTEM_DATA" || true
+  return 0
+}
+
+check_inodes() {
+  local json pct mount
+  json="$(collect_mounts inodes)" || return 1
+  while IFS= read -r json; do
+    [[ -n "$json" ]] || continue
+    mount="$(jq -r '.mount' <<<"$json")"
+    pct="$(jq -r '.usedPct' <<<"$json")"
+    if ((pct >= THRESH_INODE_CRIT)); then
+      add_finding "inodes:$mount:critical" critical \
+        "Inodes on $mount are $pct% used" \
+        "$mount crossed the $THRESH_INODE_CRIT% inode threshold; the disk can act full even with free space." \
+        "df -i; du --inodes -x / | sort -n | tail"
+    elif ((pct >= THRESH_INODE_WARN)); then
+      add_finding "inodes:$mount:warning" warning \
+        "Inodes on $mount are $pct% used" \
+        "$mount crossed the $THRESH_INODE_WARN% inode warning threshold." \
+        "df -i; du --inodes -x / | sort -n | tail"
+    fi
+  done <<<"$json"
+  return 0
+}
+
+check_memory() {
+  local total avail pct
+  total="$(awk '/^MemTotal:/ {print $2}' "$PROC_DIR/meminfo" 2>/dev/null)" || return 1
+  avail="$(awk '/^MemAvailable:/ {print $2}' "$PROC_DIR/meminfo" 2>/dev/null)" || return 1
+  [[ -n "$total" && "$total" -gt 0 && -n "$avail" ]] || return 1
+  pct=$((avail * 100 / total))
+  sysfact memAvailPct "$pct"
+  if ((pct < THRESH_MEM_CRIT)); then
+    add_finding "memory:critical" critical \
+      "Memory available is ${pct}% of total" \
+      "MemAvailable fell under the $THRESH_MEM_CRIT% floor; the OOM log check covers brief spikes." \
+      "free -h; ps aux --sort=-%mem | head"
+  elif ((pct < THRESH_MEM_WARN)); then
+    add_finding "memory:warning" warning \
+      "Memory available is ${pct}% of total" \
+      "MemAvailable fell under the $THRESH_MEM_WARN% floor." \
+      "free -h; ps aux --sort=-%mem | head"
+  fi
+  return 0
+}
+
+check_swap() {
+  local total free used pct
+  total="$(awk '/^SwapTotal:/ {print $2}' "$PROC_DIR/meminfo" 2>/dev/null)" || return 1
+  free="$(awk '/^SwapFree:/ {print $2}' "$PROC_DIR/meminfo" 2>/dev/null)" || return 1
+  [[ -n "$total" && "$total" -gt 0 && -n "$free" ]] || return 0 # no swap
+  used=$((total - free))
+  pct=$((used * 100 / total))
+  sysfact swapUsedPct "$pct"
+  if ((pct > THRESH_SWAP_CRIT)); then
+    add_finding "swap:critical" critical \
+      "Swap is ${pct}% used" \
+      "Swap use passed the $THRESH_SWAP_CRIT% line; the box is under sustained memory pressure." \
+      "free -h; ps aux --sort=-%mem | head"
+  elif ((pct > THRESH_SWAP_WARN)); then
+    add_finding "swap:warning" warning \
+      "Swap is ${pct}% used" \
+      "Swap use passed the $THRESH_SWAP_WARN% line." \
+      "free -h; ps aux --sort=-%mem | head"
+  fi
+  return 0
+}
+
+# The journal needs the adm or systemd-journal group; if it is missing, the
+# log-based checks are reported as "not checked", never as healthy.
+check_oom() {
+  local count
+  count="$(journalctl -k --since "24 hours ago" --no-pager 2>/dev/null |
+    grep -icE "out of memory|oom-kill|killed process" || true)"
+  if [[ -z "$count" ]]; then
+    add_finding "oom:not-checked" warning \
+      "Kernel journal unreadable; OOM check skipped" \
+      "journalctl -k could not be read (the user is likely not in the adm or systemd-journal group), so out-of-memory kills are not checked." \
+      "Add the user to the group: sudo usermod -aG systemd-journal $USER"
+    return 0
+  fi
+  sysfact oomEvents24h "$count"
+  if ((count >= 3)); then
+    add_finding "oom:critical" critical \
+      "$count out-of-memory events in the last 24 hours" \
+      "The kernel killed processes repeatedly; something is exhausting memory." \
+      "journalctl -k --since '24 hours ago' | grep -iE 'out of memory|killed process'"
+  elif ((count >= 1)); then
+    add_finding "oom:warning" warning \
+      "$count out-of-memory event(s) in the last 24 hours" \
+      "The kernel logged out-of-memory activity in the last day." \
+      "journalctl -k --since '24 hours ago' | grep -iE 'out of memory|killed process'"
+  fi
+  return 0
+}
+
+# The apt snapshot cooldown kit deliberately holds apt seven days behind the
+# archive, so pending security updates are judged by how many consecutive
+# days the same set has stayed pending, not by whether the list is non-empty.
+check_security_updates() {
+  local sec_count="" set_now="" set_old="" streak tmp n
+  if [[ -x $APT_CHECK ]]; then
+    sec_count="$("$APT_CHECK" 2>/dev/null | cut -d';' -f1)"
+  fi
+  set_now="$(apt list --upgradable 2>/dev/null | tail -n +2 | cut -d'/' -f1 | sort)" || set_now=""
+  if [[ -z "$set_now" ]]; then
+    if [[ -n "$sec_count" && "$sec_count" != "0" ]]; then
+      add_finding "updates:list-unavailable" warning \
+        "Upgradable package list unavailable" \
+        "apt-check reports $sec_count pending security update(s), but apt list --upgradable returned nothing to compare." \
+        "Run: apt list --upgradable 2>/dev/null | head"
+    fi
+    sysfact securityUpdatesPending 0
+    return 0
+  fi
+  n="$(wc -l <<<"$set_now")"
+  set_old="$(jq -r '.securityUpdates.set // [] | join("\n")' "$ALERTS" 2>/dev/null)" ||
+    set_old=""
+  streak="$(jq -r '.securityUpdates.streak // 0' "$ALERTS" 2>/dev/null)" || streak=0
+  if [[ "$set_now" == "$set_old" ]]; then
+    streak=$((streak + 1))
+  else
+    streak=1
+  fi
+  sysfact securityUpdatesPending "$n"
+  sysfact securityUpdatesStreakDays "$streak"
+  if [[ "$DRY_RUN" != 1 ]]; then
+    tmp="$ALERTS.tmp"
+    jq --argjson old "$(jq -c . "$ALERTS" 2>/dev/null || echo '{}')" \
+      --argjson set "$(jq -Rn '[inputs]' <<<"$set_now")" \
+      --argjson streak "$streak" \
+      '$old * {securityUpdates: {set: $set, streak: $streak}}' >"$tmp" \
+      2>/dev/null && mv "$tmp" "$ALERTS"
+  fi
+  if ((streak >= 7)); then
+    add_finding "updates:critical" critical \
+      "Security updates pending for $streak consecutive days ($n packages)" \
+      "The same set of security updates has stayed pending for a week; the guarded reboot window has not cleared them." \
+      "apt list --upgradable 2>/dev/null; sudo apt-get upgrade; then let the 04:30 reboot window run."
+  elif ((streak >= 3)); then
+    add_finding "updates:warning" warning \
+      "Security updates pending for $streak consecutive days ($n packages)" \
+      "The same set of security updates has now been pending for $streak daily checks." \
+      "apt list --upgradable 2>/dev/null; sudo apt-get upgrade; then let the 04:30 reboot window run."
+  fi
+  return 0
+}
+
+check_reboot_required() {
+  local pkgs hours days pkgs_txt=""
+  if [[ ! -f $RUN_DIR/reboot-required ]]; then
+    sysfact rebootPendingDays 0
+    return 0
+  fi
+  hours=$(((NOW_EPOCH - $(stat -c %Y "$RUN_DIR/reboot-required" 2>/dev/null ||
+    echo "$NOW_EPOCH")) / 3600))
+  days=$((hours / 24))
+  if [[ -f $RUN_DIR/reboot-required.pkgs ]]; then
+    pkgs="$(tr '\n' ' ' <"$RUN_DIR/reboot-required.pkgs" 2>/dev/null)"
+    pkgs_txt=" (packages: $pkgs)"
+  fi
+  sysfact rebootPendingDays "$days"
+  # A file that appeared after the 04:30 reboot window is normally still
+  # present at 11:00; only an old file means the next window failed to reboot.
+  if ((hours > 96)); then
+    add_finding "reboot:critical" critical \
+      "Reboot pending for $days days$pkgs_txt" \
+      "/run/reboot-required is over 4 days old; the guarded 04:30 reboot window has not cleared it." \
+      "Check /run/reboot-required.pkgs and the reboot-window timer; reboot manually if protected jobs permit."
+  elif ((hours > 36)); then
+    add_finding "reboot:warning" warning \
+      "Reboot pending for $days day(s)$pkgs_txt" \
+      "/run/reboot-required is over 36 hours old; the next 04:30 reboot window may be deferred." \
+      "Check the reboot-window timer and /run/reboot-required.pkgs."
+  fi
+  return 0
+}
+
+check_timers() {
+  local t active last scope
+  for t in reboot-window.timer server-maintenance.timer apt-daily-upgrade.timer; do
+    scope=""
+    active="$(systemctl is-active "$t" 2>/dev/null)" || true
+    last="$(systemctl show "$t" -p LastTriggerUSec --value 2>/dev/null)" || last=""
+    jq -cn --arg n "$t" --arg a "${active:-unknown}" --arg l "${last:-}" \
+      '{name: $n, scope: "system", active: $a, lastTrigger: $l}' >>"$TIMERS_DATA"
+    if [[ "$active" != "active" ]]; then
+      add_finding "timer:$t:inactive" warning \
+        "Timer $t is ${active:-missing}" \
+        "A scheduled maintenance timer is missing or inactive." \
+        "systemctl status $t; systemctl list-timers"
+    elif [[ -z "$last" || "$last" == "n/a" ]]; then
+      add_finding "timer:$t:never-triggered" warning \
+        "Timer $t has never triggered" \
+        "The timer is active but has no last-trigger time recorded." \
+        "systemctl status $t; systemctl list-timers"
+    fi
+  done
+  # User timer: the daily dotfiles sync is how fixes to these skills and
+  # scripts reach the server.
+  t="dotfiles-sync.timer"
+  active="$(systemctl --user is-active "$t" 2>/dev/null)" || true
+  jq -cn --arg n "$t" --arg a "${active:-unknown}" \
+    '{name: $n, scope: "user", active: $a, lastTrigger: ""}' >>"$TIMERS_DATA"
+  if [[ "$active" != "active" ]]; then
+    add_finding "timer:$t:inactive" warning \
+      "Timer $t is ${active:-missing}" \
+      "The daily dotfiles sync timer is missing or inactive; fixes to skills and scripts will not reach the server." \
+      "systemctl --user status $t"
+  fi
+  local sync_log="$HOME/.local/state/dotfiles-sync.log"
+  if [[ -f "$sync_log" ]]; then
+    local age_days
+    age_days=$(((NOW_EPOCH - $(stat -c %Y "$sync_log" 2>/dev/null ||
+      echo "$NOW_EPOCH")) / 86400))
+    sysfact dotfilesSyncLogAgeDays "$age_days"
+    if ((age_days > 3)); then
+      add_finding "dotfiles-sync:stale" warning \
+        "dotfiles-sync.log is $age_days days old" \
+        "The daily dotfiles sync has not written its log for more than 3 days." \
+        "systemctl --user status dotfiles-sync.timer; tail $sync_log"
+    fi
+  else
+    add_finding "dotfiles-sync:no-log" warning \
+      "dotfiles-sync.log is missing" \
+      "The daily dotfiles sync has never logged; the server may be running stale skills and scripts." \
+      "systemctl --user status dotfiles-sync.timer"
+  fi
+  return 0
+}
+
+check_docker() {
+  local out name status unhealthy="" running=0
+  if ! command -v docker >/dev/null 2>&1; then
+    sysfact docker "not installed"
+    return 0
+  fi
+  if ! out="$(docker ps -a --format '{{.Names}}|{{.Status}}' 2>/dev/null)"; then
+    add_finding "docker:unreachable" warning \
+      "Docker status could not be read" \
+      "docker ps failed; the Docker socket may be unreadable or the daemon down." \
+      "systemctl status docker; docker ps"
+    sysfact docker "unreachable"
+    return 0
+  fi
+  while IFS='|' read -r name status; do
+    [[ -n "$name" ]] || continue
+    if [[ "$status" == Up* ]]; then
+      running=$((running + 1))
+      continue
+    fi
+    if [[ "$status" == Exited* ]]; then
+      unhealthy+="$name (exited) "
+    elif grep -q "unhealthy" <<<"$status"; then
+      unhealthy+="$name (unhealthy) "
+    fi
+  done <<<"$out"
+  sysfact dockerContainersRunning "$running"
+  if [[ -n "$unhealthy" ]]; then
+    add_finding "docker:containers" warning \
+      "Docker container(s) not healthy: $unhealthy" \
+      "Containers that should be running (restart: unless-stopped) are exited or unhealthy." \
+      "docker ps -a; docker logs <name>"
+  fi
+  return 0
+}
+
+check_tailscale() {
+  local state
+  if ! command -v tailscale >/dev/null 2>&1; then
+    add_finding "tailscale:missing" critical \
+      "tailscale CLI is missing" \
+      "Tailscale is the only way into the box; there is no public SSH." \
+      "Reinstall tailscale per the setup-scripts repo."
+    sysfact tailscaleState "missing"
+    return 0
+  fi
+  state="$(tailscale status --json 2>/dev/null | jq -r '.BackendState // empty' \
+    2>/dev/null)" || state=""
+  sysfact tailscaleState "${state:-down}"
+  if [[ -z "$state" ]]; then
+    add_finding "tailscale:down" critical \
+      "Tailscale daemon is down" \
+      "tailscale status failed; without it the server is unreachable." \
+      "systemctl status tailscaled; sudo tailscale up"
+  elif [[ "$state" != "Running" ]]; then
+    add_finding "tailscale:state" warning \
+      "Tailscale backend state is $state" \
+      "The CLI answers but the backend is not Running." \
+      "tailscale status; systemctl status tailscaled"
+  fi
+  return 0
+}
+
+# ---------------------------------------------------------------------------
+# Backups
+# ---------------------------------------------------------------------------
+
+check_backups() {
+  local bj="$BACKUP_DIR/logs/backups-last-run.json"
+  local outcome last_success days steps failed_steps=""
+  if [[ ! -f "$bj" ]] ||
+    ! outcome="$(jq -r '.outcome // empty' "$bj" 2>/dev/null)" ||
+    [[ -z "$outcome" ]]; then
+    add_finding "backup:no-report" warning \
+      "backup-manager result file is missing or unreadable" \
+      "$bj does not exist or is not readable JSON; the last run outcome is unknown." \
+      "Check $BACKUP_DIR and its cron entry."
+    printf '{"available": false}\n' >"$BACKUPS_DATA"
+    return 0
+  fi
+  steps="$(jq -r '.steps // [] | .[] | select(.status == "FAILED") | .name' \
+    "$bj" 2>/dev/null)" || steps=""
+  [[ -z "$steps" ]] || failed_steps="$(tr '\n' ' ' <<<"$steps")"
+  last_success="$(jq -r '.lastSuccessAt // empty' "$bj" 2>/dev/null)" || last_success=""
+  local last_epoch=0
+  [[ -n "$last_success" ]] && last_epoch="$(date -u -d "$last_success" +%s 2>/dev/null)" ||
+    last_epoch=0
+  days=0
+  ((last_epoch > 0)) && days=$(((NOW_EPOCH - last_epoch) / 86400))
+  jq -n --arg outcome "$outcome" --arg last "$last_success" --argjson days "$days" \
+    --argjson steps "$(jq -c '.steps // []' "$bj" 2>/dev/null || echo '[]')" \
+    '{available: true, outcome: $outcome, lastSuccessAt: $last,
+      daysSinceSuccess: $days, steps: $steps}' >"$BACKUPS_DATA"
+  if [[ "$outcome" == "failed" || -n "$failed_steps" ]]; then
+    add_finding "backup:failed" critical \
+      "Backup failed: outcome=$outcome${failed_steps:+; failed steps: $failed_steps}" \
+      "The last backup-manager run reports a failure; check the per-step status." \
+      "cd $BACKUP_DIR && npm run status 2>/dev/null; tail logs/cron.log"
+  fi
+  if ((days > 15)); then
+    add_finding "backup:stale-critical" critical \
+      "Last successful backup was $days days ago" \
+      "backups-last-run.json lastSuccessAt is more than 15 days old (weekly plus generous slack)." \
+      "Run the backup by hand: cd $BACKUP_DIR && ./run-all.sh --upload-proton"
+  elif ((days > 8)); then
+    add_finding "backup:stale" warning \
+      "Last successful backup was $days days ago" \
+      "backups-last-run.json lastSuccessAt is more than 8 days old (weekly plus slack)." \
+      "Run the backup by hand: cd $BACKUP_DIR && ./run-all.sh --upload-proton"
+  fi
+  check_backup_mount_log "$last_epoch"
+  return 0
+}
+
+# Errors in the mount log newer than the last successful backup mean the
+# drive was not attached when it should have been.
+check_backup_mount_log() { # last_success_epoch
+  local mlog="$HOME/.local/state/backup-mount.log"
+  local last_success="$1" line ts epoch errs=0 sample=""
+  [[ -f "$mlog" ]] || return 0
+  while IFS= read -r line; do
+    [[ -n "$line" ]] || continue
+    ts="${line:1:19}"
+    [[ -n "$ts" ]] || continue
+    epoch="$(date -d "$ts +0000" +%s 2>/dev/null || echo 0)"
+    if ((last_success > 0 && epoch > 0 && epoch < last_success)); then
+      continue
+    fi
+    if grep -qiE "error|fail|unable|not mounted" <<<"$line"; then
+      errs=$((errs + 1))
+      [[ -z "$sample" ]] && sample="$line"
+    fi
+  done <"$mlog"
+  if ((errs > 0)); then
+    add_finding "backup:mount-errors" warning \
+      "$errs backup-mount error(s) since the last successful backup" \
+      "Latest: $sample" \
+      "tail $mlog"
+  fi
+  return 0
+}
+
+# ---------------------------------------------------------------------------
+# Guard / state
+# ---------------------------------------------------------------------------
+
+state_attempts_for_today() {
+  jq -r --arg d "$TODAY" \
+    'if .date == $d then (.attempts // 0) else 0 end' "$RUN_STATE" 2>/dev/null ||
+    echo 0
+}
+
+write_state() { # status outcome lastError
+  if [[ "$DRY_RUN" == 1 ]]; then
+    return 0
+  fi
+  local tmp="$RUN_STATE.tmp"
+  jq -n --arg date "$TODAY" --arg status "$1" --arg outcome "$2" \
+    --arg lastError "$3" --arg updatedAt "$(et '+%F %T')" \
+    --argjson attempts "$(state_attempts_for_today)" \
+    '{date: $date, status: $status, outcome: $outcome,
+      attempts: ($attempts + 1),
+      lastError: (if $lastError == "" then null else $lastError end),
+      updatedAt: $updatedAt}' >"$tmp" && mv "$tmp" "$RUN_STATE"
+}
+
+cmd_guard() {
+  if [[ -s "$RUN_STATE" ]]; then
+    local d s
+    d="$(jq -r '.date // ""' "$RUN_STATE" 2>/dev/null)"
+    s="$(jq -r '.status // ""' "$RUN_STATE" 2>/dev/null)"
+    if [[ "$d" == "$TODAY" && "$s" == "completed" ]]; then
+      printf 'Automation Health: today (%s) already completed; nothing to do.\n' "$TODAY"
+      exit 2
+    fi
+  fi
+  local prev_attempts=0 prev_last_error=""
+  if [[ -s "$RUN_STATE" ]]; then
+    prev_attempts="$(state_attempts_for_today)"
+    prev_last_error="$(jq -r --arg d "$TODAY" \
+      'if .date == $d then (.lastError // "") else "" end' "$RUN_STATE" 2>/dev/null)"
+  fi
+  local tmp="$RUN_STATE.tmp"
+  jq -n --arg date "$TODAY" --arg lastError "$prev_last_error" \
+    --argjson attempts "$prev_attempts" --arg updatedAt "$(et '+%F %T')" \
+    '{date: $date, status: "started", outcome: null,
+      attempts: ($attempts + 1),
+      lastError: (if $lastError == "" then null else $lastError end),
+      updatedAt: $updatedAt}' >"$tmp" && mv "$tmp" "$RUN_STATE"
+  printf 'Automation Health: guard passed; starting run for %s (attempt %s).\n' \
+    "$TODAY" "$((prev_attempts + 1))"
+}
+
+# ---------------------------------------------------------------------------
+# Alert memory: dedup, escalation, resolution
+# ---------------------------------------------------------------------------
+
+alerts_resolve_cleared() {
+  [[ "$DRY_RUN" == 1 ]] && return 0
+  [[ -s "$FINDINGS" ]] || return 0
+  local tmp="$ALERTS.tmp"
+  jq -s --argjson old "$(jq -c . "$ALERTS" 2>/dev/null || echo '{}')" \
+    --arg now "$(et '+%F %T')" '
+    (map(.id) | unique) as $today_ids |
+    $old
+    | .resolved = ((.resolved // [])
+        + [(.open // {}) | to_entries[]
+            | select(.key as $k | ($today_ids | index($k)) == null)
+            | {id: .key, severity: .value.severity, resolvedAt: $now}])
+    | .open = (.open // {} | with_entries(
+        select(.key as $k | ($today_ids | index($k)) != null)))' \
+    "$FINDINGS" >"$tmp" 2>/dev/null && mv "$tmp" "$ALERTS"
+}
+
+alerts_upsert_open() {
+  [[ "$DRY_RUN" == 1 ]] && return 0
+  [[ -s "$FINDINGS" ]] || return 0
+  local now tmp="$ALERTS.tmp" id sev
+  now="$(et '+%F %T')"
+  while IFS='|' read -r id sev; do
+    [[ -n "$id" ]] || continue
+    jq --arg id "$id" --arg sev "$sev" --arg now "$now" '
+      .open[$id] = ((.open[$id]
+        // {firstSeen: $now, severity: $sev, lastNotified: null})
+        | .severity = $sev)' "$ALERTS" >"$tmp" 2>/dev/null && mv "$tmp" "$ALERTS"
+  done < <(jq -r '.id + "|" + .severity' "$FINDINGS")
+}
+
+# Bash-side evaluation of the notify rules (the three-day reminder needs
+# real epoch arithmetic): notify when never notified, when the severity
+# increased, or when still open with the last notification older than
+# 3 days (one reminder).
+notify_worthy() { # id severity -> 0 when notify-worthy
+  local id="$1" sev="$2"
+  local stored_sev last_notified
+  stored_sev="$(jq -r --arg id "$id" '.open[$id].severity // ""' "$ALERTS" 2>/dev/null)"
+  last_notified="$(jq -r --arg id "$id" '.open[$id].lastNotified // ""' "$ALERTS" 2>/dev/null)"
+  if [[ -z "$stored_sev" ]]; then
+    return 0 # never seen
+  fi
+  if [[ "$sev" == "critical" && "$stored_sev" != "critical" ]]; then
+    return 0 # escalated
+  fi
+  if [[ -n "$last_notified" ]]; then
+    local ln_epoch
+    ln_epoch="$(et -d "$last_notified" +%s 2>/dev/null || echo 0)"
+    if ((ln_epoch > 0 && NOW_EPOCH - ln_epoch > REMINDER_AFTER_SECONDS)); then
+      return 0 # one reminder after 3 days
+    fi
+  fi
+  return 1
+}
+
+alerts_record_notified() {
+  [[ "$DRY_RUN" == 1 ]] && return 0
+  [[ -s "$FINDINGS" ]] || return 0
+  local now tmp="$ALERTS.tmp" id sev
+  now="$(et '+%F %T')"
+  while IFS='|' read -r id sev; do
+    [[ -n "$id" ]] || continue
+    jq --arg id "$id" --arg sev "$sev" --arg now "$now" '
+      .open[$id] = ((.open[$id]
+        // {firstSeen: $now, severity: $sev, lastNotified: null})
+        | .severity = $sev | .lastNotified = $now)' \
+      "$ALERTS" >"$tmp" 2>/dev/null && mv "$tmp" "$ALERTS"
+  done < <(jq -r '.id + "|" + .severity' "$FINDINGS")
+  # Prune resolved entries that were already shown in a previous alert;
+  # keep only ones resolved since the last alert went out.
+  jq --arg now "$now" '
+    .resolved = [(.resolved // [])[]
+      | select(.resolvedAt > (.lastAlertedAt // "0000-00-00 00:00:00"))]
+    | .lastAlertedAt = $now' "$ALERTS" >"$tmp" 2>/dev/null && mv "$tmp" "$ALERTS"
+}
+
+# ---------------------------------------------------------------------------
+# Report assembly
+# ---------------------------------------------------------------------------
+
+assemble_report() { # kind (report|all-clear|test)
+  local kind="${1:-report}" n_findings
+  jq -n \
+    --arg generatedAt "$(et -d "$NOW_STR" '+%F %T')" \
+    --arg today "$TODAY" \
+    --arg kind "$kind" \
+    --argjson automations "$(jq -sc '.' "$AUTOMATIONS" 2>/dev/null || echo '[]')" \
+    --argjson findings "$(jq -sc '.' "$FINDINGS" 2>/dev/null || echo '[]')" \
+    --argjson timers "$(jq -sc '.' "$TIMERS_DATA" 2>/dev/null || echo '[]')" \
+    --argjson mcp "$(jq -sc '.' "$MCP_DATA" 2>/dev/null || echo '[]')" \
+    --argjson system "$(jq -sc 'add // {}' "$SYSTEM_DATA" 2>/dev/null || echo '{}')" \
+    --argjson backups "$(cat "$BACKUPS_DATA" 2>/dev/null || echo '{}')" \
+    --arg undelivered "$([[ -f "$PENDING" ]] &&
+      et -d "@$(stat -c %Y "$PENDING" 2>/dev/null || echo "$NOW_EPOCH")" '+%F' || echo '')" \
+    --argjson summary "$(jq -cn --argjson c "$CHECKS" --argjson a \
+      "$(jq -s 'length' "$AUTOMATIONS" 2>/dev/null || echo 0)" --argjson f \
+      "$(jq -s 'length' "$FINDINGS" 2>/dev/null || echo 0)" --argjson crit \
+      "$(jq -s '[.[] | select(.severity == "critical")] | length' "$FINDINGS" 2>/dev/null || echo 0)" \
+      '{checks: $c, automations: $a, findings: $f, critical: $crit,
+        warnings: ($f - $crit)}')" \
+    '{generatedAt: $generatedAt, today: $today, kind: $kind,
+      automations: $automations, findings: $findings, timers: $timers,
+      mcp: $mcp, system: $system, backups: $backups, summary: $summary,
+      undelivered: (if $undelivered == "" then null else $undelivered end)}' \
+    >"$REPORT"
+  n_findings="$(jq '.summary.findings' "$REPORT")"
+  printf '%s\n' "$n_findings"
+}
+
+cmd_check() {
+  : >"$FINDINGS"
+  : >"$AUTOMATIONS"
+  : >"$TIMERS_DATA"
+  : >"$MCP_DATA"
+  : >"$SYSTEM_DATA"
+  printf '{}\n' >"$BACKUPS_DATA"
+  if [[ "$FORCE_TEST" == 1 ]]; then
+    add_finding "test:canned" warning \
+      "This is a test alert from Automation Health" \
+      "A canned finding produced by --force-alert-test to verify the email path end to end. No real state was touched." \
+      "Nothing to do; this is only a test."
+    assemble_report "test" >/dev/null
+    log "test mode: canned finding; exiting 10"
+    exit 10
+  fi
+
+  [[ -s "$ALERTS" ]] || printf '{}\n' >"$ALERTS"
+
+  run_check automations check_automations
+  run_check automation-list check_automation_list
+  run_check mcp check_mcp
+  run_check service check_service
+  run_check failed-units check_failed_units
+  run_check disk check_disk
+  run_check inodes check_inodes
+  run_check memory check_memory
+  run_check swap check_swap
+  run_check oom check_oom
+  run_check security-updates check_security_updates
+  run_check reboot-required check_reboot_required
+  run_check timers check_timers
+  run_check docker check_docker
+  run_check tailscale check_tailscale
+  run_check backups check_backups
+
+  local n_findings
+  n_findings="$(assemble_report report)"
+
+  if [[ "$DRY_RUN" == 1 ]]; then
+    printf 'dry run: %s finding(s); run state untouched\n' "$n_findings"
+    exit 0
+  fi
+
+  # Undelivered alert from a previous day's failed send is part of today's
+  # report and never silently dropped.
+  if [[ -f "$PENDING" ]]; then
+    add_finding "undelivered" warning \
+      "Undelivered alert from an earlier day" \
+      "The alert of $(et -d "@$(stat -c %Y "$PENDING" 2>/dev/null || echo "$NOW_EPOCH")" '+%F') could not be emailed and is still waiting in $PENDING; its text is included in the next successful alert." \
+      "Verify email works (opencode mcp list: gmail connected); the alert is delivered with the next send."
+    n_findings="$(assemble_report report)"
+  fi
+
+  # Notify decision against the alert memory, before any state updates:
+  # never notified, severity increased, or one reminder after 3 days.
+  local notify=0 id sev
+  if [[ -s "$FINDINGS" ]]; then
+    while IFS='|' read -r id sev; do
+      [[ -n "$id" ]] || continue
+      if notify_worthy "$id" "$sev"; then
+        notify=1
+        break
+      fi
+    done < <(jq -r '.id + "|" + .severity' "$FINDINGS")
+  fi
+
+  # A healthy day with the Sunday all-clear on is its own email.
+  local weekday all_clear=0
+  weekday="$(et -d "$TODAY" '+%u')" # 7 = Sunday
+  if ((notify == 0)) && [[ "$n_findings" == "0" ]] &&
+    [[ "$weekday" == "7" && "$WEEKLY_ALL_CLEAR" == "true" ]]; then
+    all_clear=1
+    notify=1
+  fi
+
+  if ((notify == 0)); then
+    log "no notify-worthy findings; day marked completed"
+    printf 'no notify-worthy findings (%s total); day marked completed\n' \
+      "$n_findings"
+    write_state "completed" "ok" ""
+    exit 0
+  fi
+
+  if ((all_clear == 1)); then
+    assemble_report "all-clear" >/dev/null
+    log "healthy; sending the Sunday all-clear"
+    printf 'all clear; sending the Sunday all-clear email\n'
+  else
+    # Record cleared findings and open/escalated ones, then hand over to the
+    # skill, which sends the email and runs --mark-sent.
+    alerts_resolve_cleared
+    alerts_upsert_open
+    log "notify-worthy findings; exiting 10 for the email step"
+    printf '%s finding(s) to report; exiting 10\n' "$n_findings"
+  fi
+  exit 10
+}
+
+# ---------------------------------------------------------------------------
+# Email composition (the single input to the skill's send)
+# ---------------------------------------------------------------------------
+
+pretty_date() { # date -> "Tuesday, December 8"
+  et -d "$1" '+%A, %B %-d'
+}
+
+email_subject() {
+  local kind crit n
+  kind="$(jq -r '.kind' "$REPORT")"
+  crit="$(jq '[.findings[] | select(.severity == "critical")] | length' "$REPORT")"
+  n="$(jq '.findings | length' "$REPORT")"
+  if [[ "$kind" == "test" ]]; then
+    printf '[Test] Automation Health'
+  elif [[ "$kind" == "all-clear" ]]; then
+    printf 'Automation Health — All clear, week of %s' \
+      "$(et -d "$(jq -r '.today' "$REPORT")" '+%B %-d')"
+  elif ((crit > 0)); then
+    printf 'Automation Health — Action needed, %s' \
+      "$(pretty_date "$(jq -r '.today' "$REPORT")")"
+  elif ((n > 0)); then
+    printf 'Automation Health — Heads up, %s' \
+      "$(pretty_date "$(jq -r '.today' "$REPORT")")"
+  else
+    printf 'Automation Health — %s' "$(pretty_date "$(jq -r '.today' "$REPORT")")"
+  fi
+}
+
+email_resolved_plain() {
+  jq -r --argjson alerts "$(jq -c . "$ALERTS" 2>/dev/null || echo '{}')" \
+    '.resolved // [] | .[] | select(.resolvedAt > (.lastAlertedAt // "0000")) | "- " + .id' \
+    "$ALERTS" 2>/dev/null || true
+}
+
+email_resolved_html() {
+  jq -r --argjson alerts "$(jq -c . "$ALERTS" 2>/dev/null || echo '{}')" \
+    '.resolved // [] | .[] | select(.resolvedAt > (.lastAlertedAt // "0000")) | .id' \
+    "$ALERTS" 2>/dev/null || true
+}
+
+fmt_findings_plain() { # findings-json-array -> indented plain-text block
+  local json="$1" out="" count total title detail hint
+  total="$(jq 'length' <<<"$json")"
+  count=0
+  while IFS=$'\t' read -r title detail hint; do
+    count=$((count + 1))
+    out+=" - $title"$'\n'
+    [[ -n "$detail" ]] && out+="   $detail"$'\n'
+    [[ -n "$hint" ]] && out+="   Try: $hint"$'\n'
+    # More than about eight findings: list the critical ones (the subject
+    # already groups them) and count the rest.
+    if ((count >= 8 && count < total)); then
+      out+=" - ...and $((total - count)) more finding(s); see $REPORT"
+      break
+    fi
+  done < <(jq -r '.[] | [.title, (.detail // ""), (.hint // "")] | @tsv' \
+    <<<"$json")
+  printf '%s' "$out"
+}
+
+fmt_findings_html() { # findings-json-array -> <li> block
+  local json="$1" out="" count total title detail hint
+  total="$(jq 'length' <<<"$json")"
+  count=0
+  while IFS=$'\t' read -r title detail hint; do
+    count=$((count + 1))
+    out+="<li>$(html_esc "$title")"
+    [[ -n "$detail" ]] && out+="<br>$(html_esc "$detail")"
+    [[ -n "$hint" ]] && out+="<br>Try: $(html_esc "$hint")"
+    out+="</li>"
+    if ((count >= 8 && count < total)); then
+      out+="<li>...and $((total - count)) more finding(s)</li>"
+      break
+    fi
+  done < <(jq -r '.[] | [.title, (.detail // ""), (.hint // "")] | @tsv' \
+    <<<"$json")
+  printf '%s' "$out"
+}
+
+html_esc() {
+  sed 's/&/\&amp;/g; s/</\&lt;/g; s/>/\&gt;/g' <<<"$1"
+}
+
+# One line per item for the Sunday all-clear inventory. Every number and
+# verdict comes from last-report.json, never from a live command.
+fmt_inventory() {
+  local out="" line
+  out+="OpenCode automations ($(jq '.summary.automations' "$REPORT")):"$'\n'
+  while IFS=$'\t' read -r name cron verdict state_date detail; do
+    line=" - $name ($cron)"
+    case "$verdict" in
+      ok) line+=" — OK$([[ -n "$state_date" && "$state_date" != "null" ]] &&
+        printf ' (last completed %s)' "$state_date")" ;;
+      baseline) line+=" — not yet due (provisioned this week)" ;;
+      *) line+=" — $verdict: $detail" ;;
+    esac
+    out+="$line"$'\n'
+  done < <(jq -r '.automations[] | [.name, .cron, .verdict, (.stateDate // ""), .detail] | @tsv' \
+    "$REPORT")
+  out+=$'\n'"Timers:"$'\n'
+  while IFS=$'\t' read -r name scope active last; do
+    out+=" - $name (${scope}): $active"$'\n'
+  done < <(jq -r '.timers[] | [.name, .scope, .active] | @tsv' "$REPORT")
+  out+=$'\n'"Server:"$'\n'
+  out+=" - opencode.service: $(jq -r '.system.serviceState // "unknown"' "$REPORT") ($(jq -r '.system.serviceRestarts // "0"' "$REPORT") restarts)"$'\n'
+  out+=" - Disk: $(jq -r '[.system.disk // [] | .[] | "\(.mount) \(.usedPct)% used"] | join("; ")' "$REPORT")"$'\n'
+  out+=" - Memory available: $(jq -r '.system.memAvailPct // "unknown"' "$REPORT")% of total"$'\n'
+  out+=" - Tailscale: $(jq -r '.system.tailscaleState // "unknown"' "$REPORT")"$'\n'
+  out+=" - Failed units: $(jq -r '.system.failedUnits // "0"' "$REPORT")"$'\n'
+  out+=" - Security updates: $(jq -r '.system.securityUpdatesPending // "0"' "$REPORT") pending ($(jq -r '.system.securityUpdatesStreakDays // "0"' "$REPORT")-day streak)"$'\n'
+  out+=$'\n'"Backups:"$'\n'
+  out+=" - Last success: $(jq -r '.backups.lastSuccessAt // "unknown"' "$REPORT") ($(jq -r '.backups.outcome // "unknown"' "$REPORT"), $(jq -r '.backups.daysSinceSuccess // "?"' "$REPORT") day(s) ago)"
+  printf '%s' "$out"
+}
+
+email_body() { # plain text
+  local out="" crits warns resolved undelivered
+  crits="$(jq -c '[.findings[] | select(.severity == "critical")]' "$REPORT")"
+  warns="$(jq -c '[.findings[] | select(.severity == "warning")]' "$REPORT")"
+  if jq -e 'length > 0' <<<"$crits" >/dev/null; then
+    out+="Needs action"$'\n'"$(fmt_findings_plain "$crits")"
+  fi
+  if jq -e 'length > 0' <<<"$warns" >/dev/null; then
+    [[ -n "$out" ]] && out+=$'\n'
+    out+="Heads up"$'\n'"$(fmt_findings_plain "$warns")"
+  fi
+  resolved="$(email_resolved_plain)"
+  if [[ -n "$resolved" ]]; then
+    [[ -n "$out" ]] && out+=$'\n'
+    out+="Cleared since the last alert"$'\n'"$resolved"
+  fi
+  if [[ "$(jq -r '.kind' "$REPORT")" == "all-clear" ]]; then
+    [[ -n "$out" ]] && out+=$'\n'
+    out+="All clear"$'\n'"$(fmt_inventory)"
+  fi
+  undelivered="$(jq -r '.undelivered // empty' "$REPORT")"
+  if [[ -n "$undelivered" ]]; then
+    [[ -n "$out" ]] && out+=$'\n'
+    out+="Undelivered alert from $undelivered:"$'\n'"$(cat "$PENDING" 2>/dev/null || true)"
+  fi
+  out+=$'\n'"Checked $(jq '.summary.automations' "$REPORT") automations and $(jq '.summary.checks' "$REPORT") system checks at $(et -d "$(jq -r '.generatedAt' "$REPORT")" '+%H:%M') ET."
+  printf '%s' "$out"
+}
+
+email_html() {
+  local out="" crits warns resolved r undelivered
+  crits="$(jq -c '[.findings[] | select(.severity == "critical")]' "$REPORT")"
+  warns="$(jq -c '[.findings[] | select(.severity == "warning")]' "$REPORT")"
+  if jq -e 'length > 0' <<<"$crits" >/dev/null; then
+    out+="<p><strong>Needs action</strong></p><ul>$(fmt_findings_html "$crits")</ul>"
+  fi
+  if jq -e 'length > 0' <<<"$warns" >/dev/null; then
+    out+="<p><strong>Heads up</strong></p><ul>$(fmt_findings_html "$warns")</ul>"
+  fi
+  resolved="$(email_resolved_html)"
+  if [[ -n "$resolved" ]]; then
+    out+="<p><strong>Cleared since the last alert</strong></p><ul>"
+    while IFS= read -r r; do
+      out+="<li>$(html_esc "$r")</li>"
+    done <<<"$resolved"
+    out+="</ul>"
+  fi
+  if [[ "$(jq -r '.kind' "$REPORT")" == "all-clear" ]]; then
+    local inv_html
+    inv_html="$(fmt_inventory | html_esc | awk 'BEGIN{ORS=""} {print $0 "<br>\n"}')"
+    out+="<p><strong>All clear</strong></p><p>$inv_html</p>"
+  fi
+  undelivered="$(jq -r '.undelivered // empty' "$REPORT")"
+  if [[ -n "$undelivered" ]]; then
+    local pend_html
+    pend_html="$(cat "$PENDING" 2>/dev/null | html_esc |
+      awk 'BEGIN{ORS=""} {print $0 "<br>"}')"
+    out+="<p><strong>Undelivered alert from $undelivered</strong></p><p>$pend_html</p>"
+  fi
+  out+="<p>Checked $(jq '.summary.automations' "$REPORT") automations and $(jq '.summary.checks' "$REPORT") system checks at $(et -d "$(jq -r '.generatedAt' "$REPORT")" '+%H:%M') ET.</p>"
+  printf '%s' "$out"
+}
+
+cmd_print_email() {
+  if [[ ! -s "$REPORT" ]]; then
+    printf 'no last-report.json in %s; run --check first\n' "$STATE_ROOT" >&2
+    exit 1
+  fi
+  printf '===SUBJECT===\n%s\n' "$(email_subject)"
+  printf '===BODY===\n%s\n' "$(email_body)"
+  printf '===HTML===\n%s\n' "$(email_html)"
+}
+
+# ---------------------------------------------------------------------------
+# Mark-sent / fallback
+# ---------------------------------------------------------------------------
+
+cmd_mark_sent() {
+  if [[ "$FORCE_TEST" != 1 ]]; then
+    alerts_record_notified
+  fi
+  if [[ -f "$PENDING" ]]; then
+    rm -f "$PENDING"
+  fi
+  local tmp="$RUN_STATE.tmp"
+  jq -n --arg date "$TODAY" --arg updatedAt "$(et '+%F %T')" \
+    --argjson attempts "$(state_attempts_for_today)" \
+    '{date: $date, status: "completed", outcome: "alerted",
+      attempts: ($attempts + 1), lastError: null, updatedAt: $updatedAt}' \
+    >"$tmp" && mv "$tmp" "$RUN_STATE"
+  log "email sent; day marked completed (alerted)"
+  printf 'Automation Health: send recorded; day marked completed (alerted).\n'
+}
+
+cmd_fallback() {
+  if [[ -n "$FALLBACK_MESSAGE" || ! -s "$REPORT" ]]; then
+    jq -n --arg msg "$FALLBACK_MESSAGE" --arg today "$TODAY" \
+      --arg generatedAt "$(et '+%F %T')" \
+      '{generatedAt: $generatedAt, today: $today, kind: "report",
+        automations: [],
+        findings: [{id: "watchdog:crash", severity: "critical",
+          title: "The Automation Health check crashed",
+          detail: $msg,
+          hint: "Inspect ~/.local/state/automation-health/run.log and re-run the runner."}],
+        timers: [], mcp: [], system: {}, backups: {},
+        summary: {checks: 0, automations: 0, findings: 1, critical: 1,
+          warnings: 0},
+        undelivered: null}' >"$REPORT"
+  fi
+  printf '%s\n\n%s\n' "$(email_subject)" "$(email_body)" >"$PENDING"
+  logger -t automation-health -p user.err \
+    "Automation Health: could not email the alert; wrote $PENDING"
+  log "fallback: alert written to PENDING-ALERT.txt and journalled"
+  if [[ "$DRY_RUN" != 1 ]]; then
+    local prev_last_error=""
+    [[ -s "$RUN_STATE" ]] &&
+      prev_last_error="$(jq -r '.lastError // ""' "$RUN_STATE" 2>/dev/null)"
+    write_state "completed" "failed" "${prev_last_error:-could not email the alert}"
+  fi
+  printf 'Automation Health: fallback alert written to %s and logged to the journal.\n' \
+    "$PENDING"
+}
+
+# ---------------------------------------------------------------------------
+# Dispatch
+# ---------------------------------------------------------------------------
+
+case "$MODE" in
+  --guard) cmd_guard ;;
+  --check) cmd_check ;;
+  --mark-sent) cmd_mark_sent ;;
+  --fallback) cmd_fallback ;;
+  --print-email) cmd_print_email ;;
+esac

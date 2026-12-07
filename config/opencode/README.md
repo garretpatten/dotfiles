@@ -32,6 +32,10 @@ and how a scheduled skill runs.
   [garretpatten/github-standards](https://github.com/garretpatten/github-standards),
   filing one `YYYY-MM-DD Standards Audit` issue per repository with
   findings (documented below).
+- **`automation-health`** — daily watchdog that checks every scheduled
+  OpenCode automation and the server itself, emailing
+  `garret.patten@proton.me` only when something is wrong (documented
+  below).
 - **`resolve-issue`** — resolve a GitHub issue in the checked-out
   repository: branch off, fix, commit, push, and open a PR.
 - **`obsidian-skills`** — pinned submodule of Obsidian-related skills.
@@ -137,6 +141,83 @@ It is read-only everywhere except its state file:
 succeeded, so a later same-day fire exits after one line and a failed
 send leaves the retry armed without risking a duplicate email.
 
+## Automation Health
+
+`skills/automation-health/` is the watchdog for the automations above:
+nothing watched the OpenCode automations on this server, so a run that
+quietly died, a stopped service, or a full disk would only show up as a
+missing email. It runs **daily at 11:00 AM ET** (retry 1:00 PM ET) and
+emails `garret.patten@proton.me` **only when something is wrong** — a
+healthy day sends nothing and calls no model.
+
+It is mostly deterministic: `scripts/automation-health-check.sh` (bash
+and jq) does every check and writes its findings to
+`~/.local/state/automation-health/last-report.json`; the model's only
+jobs are to send the email the checker composed (`--print-email` prints
+the exact subject, body, and HTML) through the Gmail MCP server and then
+record the send (`--mark-sent`). The model never runs checks or edits
+state.
+
+What it checks:
+
+- **Each scheduled automation** — schedule read live from the
+  `spec=(...)` array in `provision-automations.sh`, so new automations
+  are watched automatically. For the most recent expected day (from the
+  cron string plus a 30-minute grace period), it verifies the
+  `run-state.json` shape is completed (or `sent`), flags a `completed`
+  state carrying a non-empty `lastError` (final retry failed), a `started`
+  state that never finished, a missed day, a non-zero runner exit in
+  `run.log`, degraded text (re-authorization, missing token), a hung run
+  (lock held, no finish line after 90 minutes), and `run.log` over 50 MB.
+  An unrecognized state shape is a warning so a new automation is never
+  silently unwatched, and a first-seen baseline prevents false "missed"
+  alerts the day an automation is provisioned.
+- **The service database** — `opencode api
+experimental.automation.list` must contain every spec entry with the
+  same cron, tz, and command; a missing entry is critical, drift is a
+  warning.
+- **The OpenCode service** — `opencode.service` must be active; any
+  restart is a warning, three or more critical. The `calendar`, `tasks`,
+  `github`, and machine-local `gmail` MCP servers must be connected;
+  `gmail` down is critical (it is the only email path, including this
+  alert).
+- **The server** — disk (80% warning / 90% or under 5 GiB free critical
+  on `/`, `/home`, and every real mounted filesystem including the T7
+  Shield while attached), inodes, memory available, swap, out-of-memory
+  kills in the kernel journal, pending security updates (judged by how
+  many consecutive days the same set has stayed pending, because the
+  apt snapshot cooldown holds apt seven days behind the archive),
+  `/run/reboot-required` age (a file from today's window is expected;
+  only over 36 hours means the next window did not reboot), failed
+  systemd units, the `reboot-window`, `server-maintenance`,
+  `apt-daily-upgrade`, and `dotfiles-sync` timers, Docker containers
+  that should be running, and Tailscale (the only way into the box).
+- **Backups** — backup-manager's `logs/backups-last-run.json`
+  (`outcome` or any step `FAILED` is critical; `lastSuccessAt` older
+  than 8 days warns, 15 days is critical) and
+  `~/.local/state/backup-mount.log` errors newer than the last success.
+
+An alert condition is emailed once, again only if it worsens, plus one
+reminder after 3 days if still open. If the last fire of the day cannot
+send, the checker writes `PENDING-ALERT.txt` and a journal entry; the
+next day's alert includes the undelivered text. On Sundays at 11:00, a
+weekly all-clear email lists every automation, timer, and server
+headline even when everything is healthy — it is **on by default** and
+turned off with one line in `~/.local/state/automation-health/config.json`:
+
+```json
+{ "weekly_all_clear": false }
+```
+
+The same file carries threshold overrides, `ignore_units`,
+`extra_mounts`, and `ignore_automations` (the way to pause watching an
+automation without deleting it). The checker is read-only everywhere
+except its own state files under
+`~/.local/state/automation-health/`; it never restarts services, edits
+other automations' state, or reboots anything. Its logic is covered by
+`tests/automation-health-test.sh`, which runs it against fixture state
+trees with stubbed commands.
+
 ## Scheduled usage
 
 These skills run headlessly on the home server from OpenCode automations
@@ -161,6 +242,11 @@ opencode run --auto --model opencode-go/glm-5.3-flash \
   files one `YYYY-MM-DD Standards Audit` issue in each repository with
   findings and closes that repo's previous open audit issue; fully
   compliant repos get no issue.
+- Automation Health runs daily at 11:00 AM ET, retry at 1:00 PM ET;
+  silent unless something is wrong (the state guard keeps the retry
+  from sending a second email). On Sundays it sends the weekly
+  all-clear inventory instead (on by default; `weekly_all_clear:
+false` in its config turns it off).
 - Cyber Security Morning Brief runs weekdays at 7:30 AM ET, retry at
   9:30 AM ET; the completion guard keeps the retry from sending a second
   email.
@@ -182,7 +268,7 @@ opencode run --auto --model opencode-go/glm-5.3-flash \
 The automations live only in the OpenCode service database, so a rebuilt
 server starts with none. `scripts/provision-automations.sh` recreates
 them idempotently over the server API (`opencode api`): it creates the
-five entries when missing, replaces same-named entries whose schedule or
+seven entries when missing, replaces same-named entries whose schedule or
 command drifted, and leaves every other automation alone. It needs the
 OpenCode background service up; on the home server that service runs
 under a systemd user unit (`opencode.service`) provisioned by
@@ -239,6 +325,22 @@ GitHub Standards Audit writes
 consecutive failure reports once, then marks `completed` with
 `lastError` kept so nothing else fires that month.
 
-All six files are machine-local state that provisioning never touches:
-the synced note and the GitHub issues are shared, the schedule state is
-not.
+Automation Health keeps its whole workspace in
+`$HOME/.local/state/automation-health/` (override with
+`AUTOMATION_HEALTH_STATE_ROOT` for tests):
+`run-state.json` holds the same shape as GitHub Security Issues plus an
+`outcome` of `ok` (silent healthy day), `alerted` (email sent), or
+`failed` (the fallback ran); `alerts.json` is the watchdog's memory
+between days (first-seen baseline per automation, open findings with
+`lastNotified`, cleared findings, the security-update pending streak);
+`last-report.json` is the single input to the alert email;
+`PENDING-ALERT.txt` holds an alert that could not be emailed until a
+successful send deletes it; `config.json` (optional) carries
+`weekly_all_clear`, threshold overrides, and the ignore lists. The 1:00
+PM retry no-ops once the day is `completed`; a failed send keeps
+`started` and arms the retry, and the last fire of the day writes the
+fallback file and journal entry.
+
+All seven files are machine-local state that provisioning never
+touches: the synced note and the GitHub issues are shared, the schedule
+state is not.
