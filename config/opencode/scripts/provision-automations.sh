@@ -2,7 +2,7 @@
 # Recreate the scheduled automations in the OpenCode service database.
 # The automations live outside this repo (the service's own database), so
 # a rebuilt server starts with none until they are created again. This
-# script is idempotent: it creates the seven scheduled skill runs when
+# script is idempotent: it creates the eight scheduled skill runs when
 # missing and replaces same-named entries whose schedule or command
 # drifted. Requires the OpenCode background service up (`opencode service
 # status`); schedules and behavior are documented in
@@ -37,6 +37,7 @@ spec=(
   "Morning Brief|0 8,9,10 * * *|America/New_York|run-morning-brief.sh"
   "GitHub Standards Audit|0 6,8 1 * *|America/New_York|run-github-audit.sh"
   "Automation Health|0 11,13 * * *|America/New_York|run-automation-health.sh"
+  "Week Ahead Preview|0 18,20 * * 0|America/New_York|run-week-ahead.sh"
 )
 
 existing="$(opencode api experimental.automation.list \
