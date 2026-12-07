@@ -36,6 +36,9 @@ and how a scheduled skill runs.
   OpenCode automation and the server itself, emailing
   `garret.patten@proton.me` only when something is wrong (documented
   below).
+- **`week-ahead`** — Sunday-evening preview of the coming Monday
+  through Sunday: calendars, holidays, liturgical highlights, due
+  tasks, weather, and heads-up notes, in one email (documented below).
 - **`resolve-issue`** — resolve a GitHub issue in the checked-out
   repository: branch off, fix, commit, push, and open a PR.
 - **`obsidian-skills`** — pinned submodule of Obsidian-related skills.
@@ -218,6 +221,51 @@ other automations' state, or reboots anything. Its logic is covered by
 `tests/automation-health-test.sh`, which runs it against fixture state
 trees with stubbed commands.
 
+## Week Ahead
+
+`skills/week-ahead/` is the Sunday-evening counterpart to the Morning
+Brief: it previews the whole coming week (Monday through Sunday) in
+one email, so Garret can plan before the week starts. It runs Sundays
+at 6:00 PM ET with a 8:00 PM ET retry, and sends exactly one email per
+week from the connected Gmail account to `garret.patten@proton.me`
+(subject style `Week Ahead — Dec 14–20`, about 500 words, 24-hour ET
+times, plain-text plus email-safe HTML).
+
+- **Calendar**: the full Monday-to-Sunday window from the Personal,
+  Family, and Work calendars plus the subscribed Liturgical, US
+  Holidays, and (if present) Birthdays calendars — all-day items
+  first, then timed items, multi-day events marked "continues",
+  birthdays and anniversaries on their day. Google Tasks items found
+  in calendar results are excluded (tasks belong only in Tasks).
+- **Week at a glance**: the liturgical season and Sunday, US holidays,
+  and Holy Days of Obligation — cross-checked against the USCCB
+  calendar (Atlanta governs; moved or lifted obligations come from the
+  USCCB source, never from memory). Memorials are left out; the
+  Morning Brief covers each day's saint.
+- **Tasks**: from the Tasks and Systems lists, uncompleted only —
+  Overdue (due before Monday, which includes anything due Sunday that
+  is still open), then Due this week by day. Tasks without a due date
+  are omitted entirely.
+- **Weather — Milton, GA**: the week's outlook from the National
+  Weather Service, with any active alerts.
+- **Heads-up**: 2 to 4 computed notes — the busiest day, back-to-back
+  runs (three or more events within 15 minutes of each other), travel,
+  early starts, late events, and prep an event's own title or
+  description asks for. Never calendar-conflict warnings and nothing
+  about restaurant reservations.
+
+It is read-only everywhere except its state file: no calendar, task,
+or note writes anywhere. A source that returns nothing is written as
+"None."; a source that fails is named as unavailable, and a failed
+Calendar and Tasks together means nothing is sent (the retry tries
+again, and the Automation Health watchdog flags the missed Sunday).
+The guard is per week: `~/.local/state/week-ahead/run-state.json` holds
+`{"date", "week_start", "status": "sent"}`, written only after a
+successful send, so the 8:00 PM retry (or an extra manual run) exits
+after one line once the preview went out. A run whose prompt contains
+the word "test" sends a `[Test]`-prefixed preview without touching the
+state.
+
 ## Scheduled usage
 
 These skills run headlessly on the home server from OpenCode automations
@@ -247,6 +295,9 @@ opencode run --auto --model opencode-go/glm-5.3-flash \
   from sending a second email). On Sundays it sends the weekly
   all-clear inventory instead (on by default; `weekly_all_clear:
 false` in its config turns it off).
+- Week Ahead runs Sundays at 6:00 PM ET, retry at 8:00 PM ET; the
+  `week_start` state guard keeps the retry from sending a second
+  preview for the same week.
 - Cyber Security Morning Brief runs weekdays at 7:30 AM ET, retry at
   9:30 AM ET; the completion guard keeps the retry from sending a second
   email.
@@ -268,8 +319,8 @@ false` in its config turns it off).
 The automations live only in the OpenCode service database, so a rebuilt
 server starts with none. `scripts/provision-automations.sh` recreates
 them idempotently over the server API (`opencode api`): it creates the
-seven entries when missing, replaces same-named entries whose schedule or
-command drifted, and leaves every other automation alone. It needs the
+eight entries when missing, replaces same-named entries whose schedule
+or command drifted, and leaves every other automation alone. It needs the
 OpenCode background service up; on the home server that service runs
 under a systemd user unit (`opencode.service`) provisioned by
 ubuntu-setup-scripts (`config/server/opencode-service.sh`), so it
@@ -341,6 +392,14 @@ PM retry no-ops once the day is `completed`; a failed send keeps
 `started` and arms the retry, and the last fire of the day writes the
 fallback file and journal entry.
 
-All seven files are machine-local state that provisioning never
+Week Ahead writes `$HOME/.local/state/week-ahead/run-state.json`
+holding `{"date": "<Sunday>", "week_start": "<Monday>", "status":
+"sent"}` (ET) — the Morning Brief shape plus `week_start`, so the
+guard is per week. It is written only after the send succeeded; the
+8:00 PM retry exits after one line once this week's preview went out,
+and a failed send leaves the file unwritten (or holding an older
+week), arming the retry.
+
+All eight files are machine-local state that provisioning never
 touches: the synced note and the GitHub issues are shared, the schedule
 state is not.
