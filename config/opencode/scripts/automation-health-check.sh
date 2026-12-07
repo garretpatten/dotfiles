@@ -383,8 +383,9 @@ check_automation() { # name cron tz runner
   first_seen="$(first_seen_of "$name")"
   if [[ -z "$first_seen" ]] || [[ -n "$first_seen" && "$expected" < "$first_seen" ]]; then
     jq -c --arg e "$expected" \
-      '.expectedDay = $e | .verdict = "baseline" |
-       .detail = "provisioned after the expected day; no judgment yet"' \
+      '.expectedDay = $e
+      | .verdict = "baseline"
+      | .detail = "provisioned after the expected day; no judgment yet"' \
       <<<"$rec" >>"$AUTOMATIONS"
     return
   fi
