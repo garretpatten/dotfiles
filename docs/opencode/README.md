@@ -114,13 +114,13 @@ One-time setup on a new machine:
    source ~/.local_extras
    opencode service set env GOOGLE_OAUTH_CLIENT_ID "$GOOGLE_OAUTH_CLIENT_ID"
    opencode service set env GOOGLE_OAUTH_CLIENT_SECRET "$GOOGLE_OAUTH_CLIENT_SECRET"
-   opencode service start
+   systemctl --user start opencode.service
    ```
 
 If Google returns `401: invalid_client` during sign-in, the running OpenCode
 service was started without those variables, and a plain restart will not fix
 it: re-run the `opencode service set env` commands from step 3, then
-`opencode service start`, and retry the sign-in.
+`systemctl --user start opencode.service`, and retry the sign-in.
 
 ## GitHub personal access token
 
@@ -160,7 +160,7 @@ One-time setup on a new machine:
    ```sh
    source ~/.local_extras
    opencode service set env GITHUB_PERSONAL_ACCESS_TOKEN "$GITHUB_PERSONAL_ACCESS_TOKEN"
-   opencode service start
+   systemctl --user start opencode.service
    ```
 
    `service set` stops the background service (open sessions reconnect
@@ -169,6 +169,16 @@ One-time setup on a new machine:
    writes the config. The value persists in `~/.config/opencode/service.json`
    (machine-local state that provisioning never touches), so every future
    service start has it — reboots and auto-restarts included.
+
+   On machines where the `opencode.service` user unit exists (provisioned by
+   the setup scripts), prefer `systemctl --user start opencode.service` over
+   `opencode service start`: the CLI forks the daemon into the background
+   outside systemd, which leaves the unit inactive — no `Restart=on-failure`
+   crash protection — until it is reconciled with `opencode service stop &&
+systemctl --user start opencode.service`. An OpenCode launch or update can
+   leave the daemon detached the same way; the Automation Health watchdog
+   reports that state as a warning with the reconcile command, and only an
+   inactive unit with no daemon at all is critical.
 
 The server registers a large number of tools. To keep prompts small, add an
 `X-MCP-Toolsets` header listing only the toolsets you need, for example

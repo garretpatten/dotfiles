@@ -89,6 +89,7 @@ SPEC_ENTRIES=(
   "Morning Brief|0 8,9,10 * * *|America/New_York|run-morning-brief.sh"
   "GitHub Standards Audit|0 6,8 1 * *|America/New_York|run-github-audit.sh"
   "Automation Health|0 11,13 * * *|America/New_York|run-automation-health.sh"
+  "Week Ahead Preview|0 18,20 * * 0|America/New_York|run-week-ahead.sh"
 )
 
 make_fixture() { # name [date-for-the-sync-log-mtime]
@@ -115,6 +116,18 @@ make_fixture() { # name [date-for-the-sync-log-mtime]
     } >"$dotfiles/$runner"
   done
   STATE="$HOME_DIR/.local/state"
+  # Week Ahead is judged on its most recent expected Sunday; a completed
+  # state for that day keeps every fixture's Sunday-only automation quiet
+  # (on a Sunday clock the day's own fires are still in the future).
+  local wa_expected
+  if [[ "$(TZ='America/New_York' date -d "$sync_date" '+%u')" == "7" ]]; then
+    wa_expected="$(TZ='America/New_York' date -d "$sync_date -7 days" '+%F')"
+  else
+    wa_expected="$(TZ='America/New_York' date -d "$sync_date last sunday" '+%F')"
+  fi
+  mkdir -p "$STATE/week-ahead"
+  printf '{"date": "%s", "status": "completed"}\n' "$wa_expected" \
+    >"$STATE/week-ahead/run-state.json"
   # A fresh sync log so the stale-log check has nothing to say; its mtime is
   # set relative to the case's fake clock, not the real one.
   mkdir -p "$STATE/dotfiles-sync"
@@ -130,9 +143,17 @@ make_fixture() { # name [date-for-the-sync-log-mtime]
 }
 
 # Stub commands: every system source the checker touches is faked to a
-# healthy value so each case controls exactly one variable.
+# healthy value so each case controls exactly one variable. A case can
+# override the defaults by setting STUB_OPENCODE_STATE (unit is-active
+# output), STUB_MAINT_LAST / STUB_MAINT_NEXT (server-maintenance timer
+# trigger timestamps), or STUB_DAEMON_PID (pgrep output; empty = no daemon)
+# around the make_stubs call.
 make_stubs() {
   local bin="$1"
+  local opencode_state="${STUB_OPENCODE_STATE-active}"
+  local maint_last="${STUB_MAINT_LAST-Sun 2026-12-06 05:00:00 EST}"
+  local maint_next="${STUB_MAINT_NEXT-Sun 2026-12-13 05:00:00 EST}"
+  local daemon_pid="${STUB_DAEMON_PID-4242}"
   cat >"$bin/opencode" <<'EOF'
 #!/usr/bin/env bash
 case "$1 $2" in
@@ -153,16 +174,25 @@ case "$1 $2" in
   *) exit 0 ;;
 esac
 EOF
-  cat >"$bin/systemctl" <<'EOF'
+  cat >"$bin/systemctl" <<EOF
 #!/usr/bin/env bash
-case "$*" in
+case "\$*" in
+  *"is-active opencode.service"*) echo "$opencode_state" ;;
   *"--user show opencode.service -p NRestarts"*) echo 0 ;;
   *"show reboot-window.timer -p LastTriggerUSec"*) echo "Sun 2026-12-13 04:30:00 EST" ;;
-  *"show server-maintenance.timer -p LastTriggerUSec"*) echo "Sun 2026-12-06 05:00:00 EST" ;;
+  *"show reboot-window.timer -p NextElapseUSecRealtime"*) echo "Wed 2026-12-09 04:30:00 EST" ;;
+  *"show server-maintenance.timer -p LastTriggerUSec"*) echo "$maint_last" ;;
+  *"show server-maintenance.timer -p NextElapseUSecRealtime"*) echo "$maint_next" ;;
   *"show apt-daily-upgrade.timer -p LastTriggerUSec"*) echo "Mon 2026-12-07 06:00:00 EST" ;;
+  *"show apt-daily-upgrade.timer -p NextElapseUSecRealtime"*) echo "Wed 2026-12-09 06:00:00 EST" ;;
   *"--failed"*) echo "" ;;
   *) echo active ;;
 esac
+EOF
+  cat >"$bin/pgrep" <<EOF
+#!/usr/bin/env bash
+if [[ -n "$daemon_pid" ]]; then printf '%s\n' "$daemon_pid"; exit 0; fi
+exit 1
 EOF
   cat >"$bin/journalctl" <<'EOF'
 #!/usr/bin/env bash
@@ -235,7 +265,7 @@ findings_raw() { # fixture -> raw findings array text
 # Seed the first-seen baseline far in the past so every automation is judged.
 seed_baseline() {
   mkdir -p "$STATE/automation-health"
-  printf '{"firstSeen": {"Sale Watch scan": "2026-11-01", "GitHub Security Issues review": "2026-11-01", "Cyber Security Morning Brief": "2026-11-01", "Weekly Market Wrap": "2026-11-01", "Morning Brief": "2026-11-01", "GitHub Standards Audit": "2026-11-01", "Automation Health": "2026-11-01"}, "open": {}, "resolved": []}\n' \
+  printf '{"firstSeen": {"Sale Watch scan": "2026-11-01", "GitHub Security Issues review": "2026-11-01", "Cyber Security Morning Brief": "2026-11-01", "Weekly Market Wrap": "2026-11-01", "Morning Brief": "2026-11-01", "GitHub Standards Audit": "2026-11-01", "Automation Health": "2026-11-01", "Week Ahead Preview": "2026-11-01"}, "open": {}, "resolved": []}\n' \
     >"$STATE/automation-health/alerts.json"
 }
 
@@ -518,6 +548,133 @@ guard_out="$(
 )"
 assert_exit "guard on a completed day exits 2" 2 "$?"
 assert_contains "guard no-op message" "already completed" "$guard_out"
+
+# 14. The watchdog's own guard overwrites run-state.json moments before
+#     the self-check reads it, so a guard-fresh "started" state for today
+#     is judged from run.log, never read as evidence about the expected
+#     day (which would flag every single day).
+make_fixture self-guard-fresh "$SATURDAY"
+make_stubs "$FIXTURE/bin"
+seed_baseline
+write_state sale-watch "{\"last_completed\": \"$SATURDAY\"}"
+write_state github-security '{"date": "2026-12-07", "status": "completed"}'
+write_state cyber-security-brief "{\"last_completed\": \"$FRIDAY\"}"
+write_state weekly-market-wrap "{\"last_completed\": \"$FRIDAY\"}"
+write_state morning-brief "{\"date\": \"$SATURDAY\", \"status\": \"sent\"}"
+write_state github-audit "{\"date\": \"$FIRST\", \"status\": \"completed\"}"
+write_state automation-health "{\"date\": \"$SATURDAY\", \"status\": \"started\"}"
+printf '[%s 13:00:16 -0500] Automation Health run finished (status 0)\n' "$FRIDAY" \
+  >"$STATE/automation-health/run.log"
+AH_NOW="$SATURDAY 11:00"
+run_check self-guard-fresh
+assert_exit "guard-fresh self-state with a clean log is a healthy day" 0 "$RC"
+assert_absent_finding "guard-fresh self-state is not judged unfinished" \
+  "automation:automation-health:" "$OUT"
+
+# 15. The same guard-fresh state with no finished line in run.log for the
+#     expected day is a genuine miss.
+make_fixture self-no-log "$SATURDAY"
+make_stubs "$FIXTURE/bin"
+seed_baseline
+write_state sale-watch "{\"last_completed\": \"$SATURDAY\"}"
+write_state github-security '{"date": "2026-12-07", "status": "completed"}'
+write_state cyber-security-brief "{\"last_completed\": \"$FRIDAY\"}"
+write_state weekly-market-wrap "{\"last_completed\": \"$FRIDAY\"}"
+write_state morning-brief "{\"date\": \"$SATURDAY\", \"status\": \"sent\"}"
+write_state github-audit "{\"date\": \"$FIRST\", \"status\": \"completed\"}"
+write_state automation-health "{\"date\": \"$SATURDAY\", \"status\": \"started\"}"
+: >"$STATE/automation-health/run.log"
+AH_NOW="$SATURDAY 11:00"
+run_check self-no-log
+assert_finding "no run.log finish for the expected day is reported" \
+  "automation:automation-health:$FRIDAY" "$OUT"
+
+# 16. A non-zero finish for the expected day is a failure, even when the
+#     state file has already moved on to today's in-progress run.
+make_fixture self-failed-log "$SATURDAY"
+make_stubs "$FIXTURE/bin"
+seed_baseline
+write_state sale-watch "{\"last_completed\": \"$SATURDAY\"}"
+write_state github-security '{"date": "2026-12-07", "status": "completed"}'
+write_state cyber-security-brief "{\"last_completed\": \"$FRIDAY\"}"
+write_state weekly-market-wrap "{\"last_completed\": \"$FRIDAY\"}"
+write_state morning-brief "{\"date\": \"$SATURDAY\", \"status\": \"sent\"}"
+write_state github-audit "{\"date\": \"$FIRST\", \"status\": \"completed\"}"
+write_state automation-health "{\"date\": \"$SATURDAY\", \"status\": \"started\"}"
+printf '[%s 13:00:16 -0500] Automation Health run finished (status 1)\n' "$FRIDAY" \
+  >"$STATE/automation-health/run.log"
+AH_NOW="$SATURDAY 11:00"
+run_check self-failed-log
+assert_finding "non-zero run.log finish is reported" \
+  "automation:automation-health:$FRIDAY" "$OUT"
+
+# 17. An inactive unit with a live daemon is the detached case: a warning
+#     with the reconcile hint, not a false "nothing fires" critical.
+make_fixture service-detached "$SATURDAY"
+STUB_OPENCODE_STATE="inactive" make_stubs "$FIXTURE/bin"
+seed_baseline
+write_state sale-watch "{\"last_completed\": \"$SATURDAY\"}"
+write_state github-security '{"date": "2026-12-07", "status": "completed"}'
+write_state cyber-security-brief "{\"last_completed\": \"$FRIDAY\"}"
+write_state weekly-market-wrap "{\"last_completed\": \"$FRIDAY\"}"
+write_state morning-brief "{\"date\": \"$SATURDAY\", \"status\": \"sent\"}"
+write_state github-audit "{\"date\": \"$FIRST\", \"status\": \"completed\"}"
+write_state automation-health "{\"date\": \"$FRIDAY\", \"status\": \"completed\"}"
+AH_NOW="$SATURDAY 11:00"
+run_check service-detached
+assert_finding "a detached daemon is a warning" "service:opencode:detached" "$OUT"
+assert_absent_finding "a detached daemon is not reported as inactive" \
+  "service:opencode:inactive" "$OUT"
+
+# 18. An inactive unit with no daemon at all is the real emergency.
+make_fixture service-down "$SATURDAY"
+STUB_OPENCODE_STATE="inactive" STUB_DAEMON_PID="" make_stubs "$FIXTURE/bin"
+seed_baseline
+write_state sale-watch "{\"last_completed\": \"$SATURDAY\"}"
+write_state github-security '{"date": "2026-12-07", "status": "completed"}'
+write_state cyber-security-brief "{\"last_completed\": \"$FRIDAY\"}"
+write_state weekly-market-wrap "{\"last_completed\": \"$FRIDAY\"}"
+write_state morning-brief "{\"date\": \"$SATURDAY\", \"status\": \"sent\"}"
+write_state github-audit "{\"date\": \"$FIRST\", \"status\": \"completed\"}"
+write_state automation-health "{\"date\": \"$FRIDAY\", \"status\": \"completed\"}"
+AH_NOW="$SATURDAY 11:00"
+run_check service-down
+assert_finding "no daemon at all is the inactive critical" \
+  "service:opencode:inactive" "$OUT"
+
+# 19. A newly provisioned weekly timer with a future next trigger has not
+#     had its first fire yet and is healthy, not "never triggered".
+make_fixture timer-first-fire-pending "$SATURDAY"
+STUB_MAINT_LAST="" make_stubs "$FIXTURE/bin"
+seed_baseline
+write_state sale-watch "{\"last_completed\": \"$SATURDAY\"}"
+write_state github-security '{"date": "2026-12-07", "status": "completed"}'
+write_state cyber-security-brief "{\"last_completed\": \"$FRIDAY\"}"
+write_state weekly-market-wrap "{\"last_completed\": \"$FRIDAY\"}"
+write_state morning-brief "{\"date\": \"$SATURDAY\", \"status\": \"sent\"}"
+write_state github-audit "{\"date\": \"$FIRST\", \"status\": \"completed\"}"
+write_state automation-health "{\"date\": \"$FRIDAY\", \"status\": \"completed\"}"
+AH_NOW="$SATURDAY 11:00"
+run_check timer-first-fire-pending
+assert_exit "a pending first timer fire is a healthy day" 0 "$RC"
+assert_absent_finding "a pending first timer fire is not flagged" \
+  "timer:server-maintenance.timer:never-triggered" "$OUT"
+
+# 20. No last trigger AND no next trigger means the timer is wedged.
+make_fixture timer-wedged "$SATURDAY"
+STUB_MAINT_LAST="" STUB_MAINT_NEXT="" make_stubs "$FIXTURE/bin"
+seed_baseline
+write_state sale-watch "{\"last_completed\": \"$SATURDAY\"}"
+write_state github-security '{"date": "2026-12-07", "status": "completed"}'
+write_state cyber-security-brief "{\"last_completed\": \"$FRIDAY\"}"
+write_state weekly-market-wrap "{\"last_completed\": \"$FRIDAY\"}"
+write_state morning-brief "{\"date\": \"$SATURDAY\", \"status\": \"sent\"}"
+write_state github-audit "{\"date\": \"$FIRST\", \"status\": \"completed\"}"
+write_state automation-health "{\"date\": \"$FRIDAY\", \"status\": \"completed\"}"
+AH_NOW="$SATURDAY 11:00"
+run_check timer-wedged
+assert_finding "a wedged timer is flagged" \
+  "timer:server-maintenance.timer:never-triggered" "$OUT"
 
 # Summary
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"

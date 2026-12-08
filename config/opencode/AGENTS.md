@@ -39,10 +39,13 @@ If Google sign-in fails with `401: invalid_client`, the running OpenCode service
 was started without those variables. The service does not inherit the calling
 shell and `opencode service restart` does not inject them: persist the variables
 with `opencode service set env GOOGLE_OAUTH_CLIENT_ID/SECRET …` and run
-`opencode service start` (see `docs/opencode/README.md`), then retry `/mcps`
-sign-in. Run `service set` from a normal terminal, not inside an OpenCode
-session — it stops the service, which aborts in-flight session commands. Never
-write literal credentials into any file in this repository.
+`systemctl --user start opencode.service` (see `docs/opencode/README.md`), then
+retry `/mcps` sign-in. Prefer `systemctl --user start` over `opencode service
+start` on machines where the unit exists — the CLI forks the daemon outside
+systemd, leaving the unit inactive until reconciled. Run `service set` from a
+normal terminal, not inside an OpenCode session — it stops the service, which
+aborts in-flight session commands. Never write literal credentials into any
+file in this repository.
 
 ## OpenCode MCP: GitHub PAT via environment
 
@@ -55,9 +58,9 @@ one-time setup.
 If GitHub tools fail, check `opencode mcp list` — the server uses header auth,
 so it never appears in `opencode mcp auth`. `400 Authorization header is badly
 formatted` means the running service is missing the variable: persist it with
-`opencode service set env GITHUB_PERSONAL_ACCESS_TOKEN …` and run `opencode
-service start`. `401 Unauthorized` means the token is invalid or expired:
-recreate it and set it again. Run `service set` from a normal terminal, not
-inside an OpenCode session — it stops the service, which aborts in-flight
-session commands. Never write literal credentials into any file in this
-repository.
+`opencode service set env GITHUB_PERSONAL_ACCESS_TOKEN …` and run
+`systemctl --user start opencode.service`. `401 Unauthorized` means the token
+is invalid or expired: recreate it and set it again. Run `service set` from a
+normal terminal, not inside an OpenCode session — it stops the service, which
+aborts in-flight session commands. Never write literal credentials into any
+file in this repository.
