@@ -172,18 +172,28 @@ What it checks:
   state that never finished, a missed day, a non-zero runner exit in
   `run.log`, degraded text (re-authorization, missing token), a hung run
   (lock held, no finish line after 90 minutes), and `run.log` over 50 MB.
-  An unrecognized state shape is a warning so a new automation is never
-  silently unwatched, and a first-seen baseline prevents false "missed"
-  alerts the day an automation is provisioned.
+  When the state file has already moved on to a newer day — the
+  watchdog's own guard overwrites it moments before the self-check — the
+  expected day is judged from the runner's `run finished` line in
+  `run.log` instead, so the in-progress run is never mistaken for a
+  failed previous day. An unrecognized state shape is a warning so a new
+  automation is never silently unwatched, and a first-seen baseline
+  prevents false "missed" alerts the day an automation is provisioned.
 - **The service database** — `opencode api
 experimental.automation.list` must contain every spec entry with the
   same cron, tz, and command; a missing entry is critical, drift is a
   warning.
-- **The OpenCode service** — `opencode.service` must be active; any
-  restart is a warning, three or more critical. The `calendar`, `tasks`,
-  `github`, and machine-local `gmail` MCP servers must be connected;
-  `gmail` down is critical (it is the only email path, including this
-  alert).
+- **The OpenCode service** — the daemon must be alive and, ideally,
+  supervised. An active `opencode.service` is the healthy case; any
+  restart is a warning, three or more critical. An inactive unit with a
+  live `opencode serve --service` process is a warning, not an outage:
+  OpenCode launches, updates, and `opencode service start` fork the
+  daemon outside the unit, automations keep firing, and the finding's
+  hint is the reconcile (`opencode service stop && systemctl --user
+start opencode.service`). An inactive unit with no daemon is critical
+  — nothing can fire. The `calendar`, `tasks`, `github`, and
+  machine-local `gmail` MCP servers must be connected; `gmail` down is
+  critical (it is the only email path, including this alert).
 - **The server** — disk (80% warning / 90% or under 5 GiB free critical
   on `/`, `/home`, and every real mounted filesystem including the T7
   Shield while attached), inodes, memory available, swap, out-of-memory
@@ -193,7 +203,10 @@ experimental.automation.list` must contain every spec entry with the
   `/run/reboot-required` age (a file from today's window is expected;
   only over 36 hours means the next window did not reboot), failed
   systemd units, the `reboot-window`, `server-maintenance`,
-  `apt-daily-upgrade`, and `dotfiles-sync` timers, Docker containers
+  `apt-daily-upgrade`, and `dotfiles-sync` timers (a timer that has
+  never fired is flagged only when it also has no scheduled next
+  trigger — a newly provisioned timer with a future first fire is
+  healthy), Docker containers
   that should be running, and Tailscale (the only way into the box).
 - **Backups** — backup-manager's `logs/backups-last-run.json`
   (`outcome` or any step `FAILED` is critical; `lastSuccessAt` older
@@ -220,6 +233,16 @@ except its own state files under
 other automations' state, or reboots anything. Its logic is covered by
 `tests/automation-health-test.sh`, which runs it against fixture state
 trees with stubbed commands.
+
+The watchdog runs inside the OpenCode daemon it watches, so a dead
+daemon could not report itself. `automation-health-backstop.timer` — a
+user systemd timer outside the service, installed once per server with
+`scripts/provision-automation-backstop.sh` — fires daily at 2:05 PM ET,
+after both scheduled fires. If the day is already completed it exits
+after one line; if not, it first tries `systemctl --user start
+opencode.service` and then re-runs the runner. A still-dead daemon ends
+in the fallback path above (`PENDING-ALERT.txt` plus a journal entry),
+and the next healthy run delivers the undelivered alert.
 
 ## Week Ahead
 

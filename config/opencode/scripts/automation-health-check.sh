@@ -323,6 +323,18 @@ first_seen_of() { # name -> date (records today when new)
 # Per-automation checks
 # ---------------------------------------------------------------------------
 
+# The runner's last "run finished (status N)" line for an ET date; echoes
+# the status number, or nothing when the day has no such line.
+log_finished_status() { # expected-date state-dir
+  local line status
+  line="$(grep -E "^\[$1 [0-9:]{8} [+-][0-9]{4}\] .* run finished \(status [0-9]+\)" \
+    "$2/run.log" 2>/dev/null | tail -1 || true)"
+  [[ -z "$line" ]] && return 0
+  status="${line##*status }"
+  status="${status%)*}"
+  printf '%s\n' "$status"
+}
+
 check_automation() { # name cron tz runner
   local name="$1" cron="$2" tz="$3" runner="$4"
   local slug runner_path sd state_file expected
@@ -438,6 +450,24 @@ check_automation() { # name cron tz runner
       elif [[ "$st_date" < "$expected" ]]; then
         verdict="missed"
         detail="state shows $st_date; expected a completed run for $expected"
+      elif [[ "$st_status" == "started" && "$st_date" != "$expected" ]]; then
+        # The state file has already moved on to a newer day — for the
+        # watchdog's own run, its guard overwrites the file moments before
+        # this check — so it cannot attest the expected day. Judge that day
+        # from run.log instead: the runner always logs a "run finished"
+        # line, even when the fallback had to close the day.
+        local fb_status
+        fb_status="$(log_finished_status "$expected" "$sd")"
+        if [[ -z "$fb_status" ]]; then
+          verdict="missed"
+          detail="run.log has no \"run finished\" line for $expected"
+        elif [[ "$fb_status" != "0" ]]; then
+          verdict="failed"
+          detail="run.log shows run finished (status $fb_status) for $expected"
+        else
+          verdict="ok"
+          detail="completed for $expected (per run.log)"
+        fi
       elif [[ "$st_status" == "started" ]]; then
         verdict="unfinished"
         detail="state shows the day as started but never finished"
@@ -461,12 +491,9 @@ check_automation() { # name cron tz runner
       ;;
     ok)
       # The log cross-check only refines a run the state already calls done.
-      local log_line finished_status degraded
-      log_line="$(grep -E "^\[$expected [0-9:]{8} [+-][0-9]{4}\] .* run finished \(status [0-9]+\)" \
-        "$sd/run.log" 2>/dev/null | tail -1 || true)"
-      finished_status="${log_line##*status }"
-      finished_status="${finished_status%)*}"
-      if [[ -n "$log_line" && "$finished_status" != "0" ]]; then
+      local finished_status degraded
+      finished_status="$(log_finished_status "$expected" "$sd")"
+      if [[ -n "$finished_status" && "$finished_status" != "0" ]]; then
         verdict="failed"
         detail="$detail; last log line: run finished (status $finished_status)"
         add_finding "automation:$slug:$expected" critical \
@@ -635,13 +662,35 @@ check_mcp() {
 CRITICAL_UNITS="opencode.service tailscaled.service docker.service cron.service reboot-window.timer reboot-window.service"
 
 check_service() {
-  local state restarts
+  local state restarts daemon_pids daemon
   state="$(systemctl --user is-active opencode.service 2>/dev/null)" || true
+  daemon="absent"
+  if [[ "$state" == "active" ]]; then
+    daemon="supervised"
+  else
+    # The unit can be inactive while the daemon still runs: an OpenCode
+    # launch, update, or `opencode service start` replaces the
+    # systemd-tracked daemon with one forked into the background, so the
+    # unit shows inactive while every automation keeps firing. pgrep
+    # decides which of the two inactive states this is.
+    daemon_pids="$(pgrep -f -- 'opencode serve --service' 2>/dev/null || true)"
+    if [[ -n "$daemon_pids" ]]; then
+      daemon="running-detached"
+    fi
+  fi
   sysfact serviceState "$state"
-  if [[ "$state" != "active" ]]; then
+  sysfact serviceDaemon "$daemon"
+  if [[ "$daemon" == "supervised" ]]; then
+    :
+  elif [[ "$daemon" == "running-detached" ]]; then
+    add_finding "service:opencode:detached" warning \
+      "opencode.service is $state but the daemon is running" \
+      "The OpenCode daemon (pgrep: $daemon_pids) runs outside systemd: automations still fire, but the daemon has no Restart=on-failure crash protection and no boot supervision until reconciled. OpenCode launches, updates, and opencode service start leave it detached like this." \
+      "Reconcile: opencode service stop && systemctl --user start opencode.service"
+  else
     add_finding "service:opencode:inactive" critical \
-      "opencode.service is $state" \
-      "Every scheduled automation runs inside this service; with it down, nothing fires. The watchdog is inside it too, so only an independent backstop timer (planned) would notice." \
+      "opencode.service is $state and no daemon is running" \
+      "Every scheduled automation runs inside this service; with no daemon, nothing fires. The watchdog is inside it too, so only the independent backstop timer would notice." \
       "Start it with: systemctl --user start opencode.service"
   fi
   restarts="$(systemctl --user show opencode.service -p NRestarts --value 2>/dev/null)" ||
@@ -958,22 +1007,27 @@ check_reboot_required() {
 }
 
 check_timers() {
-  local t active last scope
+  local t active last next scope
   for t in reboot-window.timer server-maintenance.timer apt-daily-upgrade.timer; do
     scope=""
     active="$(systemctl is-active "$t" 2>/dev/null)" || true
     last="$(systemctl show "$t" -p LastTriggerUSec --value 2>/dev/null)" || last=""
+    next="$(systemctl show "$t" -p NextElapseUSecRealtime --value 2>/dev/null)" ||
+      next=""
     jq -cn --arg n "$t" --arg a "${active:-unknown}" --arg l "${last:-}" \
-      '{name: $n, scope: "system", active: $a, lastTrigger: $l}' >>"$TIMERS_DATA"
+      --arg x "${next:-}" \
+      '{name: $n, scope: "system", active: $a, lastTrigger: $l, nextTrigger: $x}' \
+      >>"$TIMERS_DATA"
     if [[ "$active" != "active" ]]; then
       add_finding "timer:$t:inactive" warning \
         "Timer $t is ${active:-missing}" \
         "A scheduled maintenance timer is missing or inactive." \
         "systemctl status $t; systemctl list-timers"
-    elif [[ -z "$last" || "$last" == "n/a" ]]; then
+    elif [[ -z "$last" || "$last" == "n/a" ]] &&
+      [[ -z "$next" || "$next" == "n/a" ]]; then
       add_finding "timer:$t:never-triggered" warning \
-        "Timer $t has never triggered" \
-        "The timer is active but has no last-trigger time recorded." \
+        "Timer $t has never triggered and shows no next trigger" \
+        "The timer is active but has neither a last-trigger nor a scheduled next trigger; it may be wedged. A newly provisioned timer with a future next trigger is healthy and stays quiet until it first fires." \
         "systemctl status $t; systemctl list-timers"
     fi
   done
@@ -1521,7 +1575,7 @@ fmt_inventory() {
     out+=" - $name (${scope}): $active"$'\n'
   done < <(jq -r '.timers[] | [.name, .scope, .active] | @tsv' "$REPORT")
   out+=$'\n'"Server:"$'\n'
-  out+=" - opencode.service: $(jq -r '.system.serviceState // "unknown"' "$REPORT") ($(jq -r '.system.serviceRestarts // "0"' "$REPORT") restarts)"$'\n'
+  out+=" - opencode.service: $(jq -r '.system.serviceState // "unknown"' "$REPORT") ($(jq -r '.system.serviceRestarts // "0"' "$REPORT") restarts, daemon $(jq -r '.system.serviceDaemon // "unknown"' "$REPORT"))"$'\n'
   out+=" - Disk: $(jq -r '[.system.disk // [] | .[] | "\(.mount) \(.usedPct)% used"] | join("; ")' "$REPORT")"$'\n'
   out+=" - Memory available: $(jq -r '.system.memAvailPct // "unknown"' "$REPORT")% of total"$'\n'
   out+=" - Tailscale: $(jq -r '.system.tailscaleState // "unknown"' "$REPORT")"$'\n'
