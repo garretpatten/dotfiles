@@ -130,9 +130,9 @@ make_fixture() { # name [date-for-the-sync-log-mtime]
     >"$STATE/week-ahead/run-state.json"
   # A fresh sync log so the stale-log check has nothing to say; its mtime is
   # set relative to the case's fake clock, not the real one.
-  mkdir -p "$STATE/dotfiles-sync"
-  printf 'synced\n' >"$STATE/dotfiles-sync.log"
-  touch -d "$sync_date 09:00" "$STATE/dotfiles-sync.log"
+  mkdir -p "$STATE/projects-sync"
+  printf 'synced\n' >"$STATE/projects-sync.log"
+  touch -d "$sync_date 09:00" "$STATE/projects-sync.log"
   # A recent successful backup so the backup checks are quiet by default.
   local backup="$HOME_DIR/Projects/backup-manager/logs"
   mkdir -p "$backup"

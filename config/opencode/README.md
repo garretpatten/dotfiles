@@ -203,7 +203,7 @@ start opencode.service`). An inactive unit with no daemon is critical
   `/run/reboot-required` age (a file from today's window is expected;
   only over 36 hours means the next window did not reboot), failed
   systemd units, the `reboot-window`, `server-maintenance`,
-  `apt-daily-upgrade`, and `dotfiles-sync` timers (a timer that has
+  `apt-daily-upgrade`, and `projects-sync` timers (a timer that has
   never fired is flagged only when it also has no scheduled next
   trigger — a newly provisioned timer with a future first fire is
   healthy), Docker containers
