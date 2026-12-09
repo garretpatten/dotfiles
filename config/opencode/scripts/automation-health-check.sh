@@ -1031,35 +1031,38 @@ check_timers() {
         "systemctl status $t; systemctl list-timers"
     fi
   done
-  # User timer: the daily dotfiles sync is how fixes to these skills and
+  # User timer: the daily projects sync is how fixes to these skills and
   # scripts reach the server.
-  t="dotfiles-sync.timer"
+  t="projects-sync.timer"
   active="$(systemctl --user is-active "$t" 2>/dev/null)" || true
   jq -cn --arg n "$t" --arg a "${active:-unknown}" \
     '{name: $n, scope: "user", active: $a, lastTrigger: ""}' >>"$TIMERS_DATA"
   if [[ "$active" != "active" ]]; then
     add_finding "timer:$t:inactive" warning \
       "Timer $t is ${active:-missing}" \
-      "The daily dotfiles sync timer is missing or inactive; fixes to skills and scripts will not reach the server." \
+      "The daily projects sync timer is missing or inactive; fixes to skills and scripts will not reach the server." \
       "systemctl --user status $t"
   fi
-  local sync_log="$HOME/.local/state/dotfiles-sync.log"
+  # projects-sync.log is written by every timer run; dotfiles-sync.log is
+  # only written when the dotfiles convergence job actually runs, so it
+  # legitimately goes quiet when that job is skipped.
+  local sync_log="$HOME/.local/state/projects-sync.log"
   if [[ -f "$sync_log" ]]; then
     local age_days
     age_days=$(((NOW_EPOCH - $(stat -c %Y "$sync_log" 2>/dev/null ||
       echo "$NOW_EPOCH")) / 86400))
-    sysfact dotfilesSyncLogAgeDays "$age_days"
+    sysfact projectsSyncLogAgeDays "$age_days"
     if ((age_days > 3)); then
-      add_finding "dotfiles-sync:stale" warning \
-        "dotfiles-sync.log is $age_days days old" \
-        "The daily dotfiles sync has not written its log for more than 3 days." \
-        "systemctl --user status dotfiles-sync.timer; tail $sync_log"
+      add_finding "projects-sync:stale" warning \
+        "projects-sync.log is $age_days days old" \
+        "The daily projects sync has not written its log for more than 3 days." \
+        "systemctl --user status projects-sync.timer; tail $sync_log"
     fi
   else
-    add_finding "dotfiles-sync:no-log" warning \
-      "dotfiles-sync.log is missing" \
-      "The daily dotfiles sync has never logged; the server may be running stale skills and scripts." \
-      "systemctl --user status dotfiles-sync.timer"
+    add_finding "projects-sync:no-log" warning \
+      "projects-sync.log is missing" \
+      "The daily projects sync has never logged; the server may be running stale skills and scripts." \
+      "systemctl --user status projects-sync.timer"
   fi
   return 0
 }

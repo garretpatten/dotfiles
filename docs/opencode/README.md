@@ -4,7 +4,8 @@
 
 `config/opencode/` holds the global OpenCode configuration (two
 `opencode.jsonc` variants), agent instructions (`AGENTS.md`), commands,
-skills, and `cli.json`; the tree's skills and scheduled-skill usage are
+skills, the scheduled-automation runners and provisioning scripts
+(`scripts/`), and `cli.json`; the tree's skills and scheduled-skill usage are
 documented in [config/opencode/README.md](../../config/opencode/README.md).
 OpenCode writes runtime state into its config directory, so provisioned
 machines keep a **real** `~/.config/opencode/`
@@ -12,8 +13,9 @@ with selected entries symlinked into the clone — never a whole-dir symlink.
 
 ## Hybrid entries
 
-Provisioning (macOS-setup-scripts) links these entries into the real
-`~/.config/opencode/` directory:
+Provisioning links these entries into the real `~/.config/opencode/`
+directory — macOS-setup-scripts for the Macs, ubuntu-setup-scripts (its
+`lib/dotfiles-install.sh` `link_opencode_hybrid`) for the Ubuntu machines:
 
 | Entry            | Personal machines                          | Work machines (`~/.machine_work`)               |
 | ---------------- | ------------------------------------------ | ----------------------------------------------- |
