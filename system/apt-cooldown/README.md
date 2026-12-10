@@ -55,11 +55,15 @@ silently wait forever. The script bounds that:
   by `last-attempt` instead, so a dead service cannot pin a new machine to
   nothing indefinitely.
 
-Automation Health (`config/opencode/scripts/automation-health-check.sh`,
-`check_cooldown`) emails a warning when the sync marker goes 2 days stale,
-a critical when it is 5+ days stale with the pin still active, and a
-warning whenever the breaker is tripped — day one of a Canonical outage
-arrives as email, not as an unexplained hang.
+Automation Health's `check_cooldown` (in
+`config/opencode/scripts/automation-health-check.sh`) emails a warning when
+the sync marker goes 2 days stale, a critical when it is 5+ days stale with
+the pin still active, and a warning whenever the breaker is tripped — day
+one of a Canonical outage arrives as email, not as an unexplained hang.
+That watchdog runs only where Automation Health is scheduled (the home
+server); a machine running just this kit, like the laptop, gets no email
+and relies on the breaker alone, which is self-healing and needs no
+watchdog to be safe.
 
 ## Installation
 
