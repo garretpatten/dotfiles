@@ -14,8 +14,8 @@
 
 ### Aliases
 ### Each stage is prefixed with `time` so slow updates self-diagnose. The
-### apt update stage bounds its fetches so a degraded snapshot service
-### (the cooldown canary) fails in seconds instead of hanging on retries.
+### apt update stage bounds its fetches so a degraded mirror fails in
+### seconds instead of hanging on retries.
 alias update="time sudo apt -o Acquire::Retries=1 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 update -y && time sudo apt upgrade -y && time sudo apt full-upgrade -y && time sudo flatpak update -y && time sudo apt autoremove -y && time sudo apt autoclean -y"
 
 ### Git credential keyring — install gnome-keyring and unlock it at tty login

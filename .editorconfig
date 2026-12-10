@@ -33,8 +33,3 @@ switch_case_indent = true
 indent_style = space
 indent_size = 2
 switch_case_indent = true
-
-[system/apt-cooldown/apt-cooldown-snapshot]
-indent_style = space
-indent_size = 2
-switch_case_indent = true

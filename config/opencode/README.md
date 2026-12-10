@@ -198,12 +198,9 @@ start opencode.service`). An inactive unit with no daemon is critical
   on `/`, `/home`, and every real mounted filesystem including the T7
   Shield while attached), inodes, memory available, swap, out-of-memory
   kills in the kernel journal, pending security updates (judged by how
-  many consecutive days the same set has stayed pending, because the
-  apt snapshot cooldown holds apt seven days behind the archive), the
-  apt cooldown itself (a sync marker stale for 2+ days warns that
-  snapshot.ubuntu.com has stopped serving the pin, 5+ days with the pin
-  still active is critical, and a tripped breaker — packages installing
-  live without the canary — is a warning),
+  many consecutive days the same set has stayed pending, since
+  unattended-upgrades should be landing them nightly and a persistent
+  set means the update pipeline stalled),
   `/run/reboot-required` age (a file from today's window is expected;
   only over 36 hours means the next window did not reboot), failed
   systemd units, the `reboot-window`, `server-maintenance`,
