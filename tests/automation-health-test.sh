@@ -246,6 +246,8 @@ run_check() { # fixture-dir (informational) -> sets OUT, RC
     export AUTOMATION_HEALTH_RUN_DIR="$FIXTURE/run"
     export AUTOMATION_HEALTH_PROC_DIR="$FIXTURE/proc"
     export AUTOMATION_HEALTH_BACKUP_DIR="$HOME_DIR/Projects/backup-manager"
+    export AUTOMATION_HEALTH_COOLDOWN_CONF="$FIXTURE/cooldown/apt.conf.d/99-cooldown-snapshot"
+    export AUTOMATION_HEALTH_COOLDOWN_STATE="$FIXTURE/cooldown/state"
     export AH_SPEC_FIXTURE="$FIXTURE/spec.txt"
     mkdir -p "$FIXTURE/run" "$FIXTURE/proc"
     printf 'MemTotal:  16000000 kB\nMemAvailable:  8000000 kB\nSwapTotal:  2000000 kB\nSwapFree:  2000000 kB\n' \
@@ -675,6 +677,86 @@ AH_NOW="$SATURDAY 11:00"
 run_check timer-wedged
 assert_finding "a wedged timer is flagged" \
   "timer:server-maintenance.timer:never-triggered" "$OUT"
+
+# Helper for the cooldown cases: completed states for every automation on
+# the healthy-Saturday pattern, so the case isolates exactly one variable.
+quiet_automations() {
+  local day="$1"
+  write_state sale-watch "{\"last_completed\": \"$day\"}"
+  write_state github-security '{"date": "2026-12-07", "status": "completed"}'
+  write_state cyber-security-brief "{\"last_completed\": \"$FRIDAY\"}"
+  write_state weekly-market-wrap "{\"last_completed\": \"$FRIDAY\"}"
+  write_state morning-brief "{\"date\": \"$day\", \"status\": \"sent\"}"
+  write_state github-audit "{\"date\": \"$FIRST\", \"status\": \"completed\"}"
+  write_state automation-health "{\"date\": \"$FRIDAY\", \"status\": \"completed\"}"
+}
+
+make_cooldown() { # sync-mtime|none attempt-mtime|none breaker-mtime|none
+  mkdir -p "$FIXTURE/cooldown/apt.conf.d" "$FIXTURE/cooldown/state"
+  printf 'APT::Snapshot "20261203T120000Z";\n' \
+    >"$FIXTURE/cooldown/apt.conf.d/99-cooldown-snapshot"
+  [[ "$1" == "none" ]] || touch -d "$1" "$FIXTURE/cooldown/state/last-sync"
+  [[ "$2" == "none" ]] || touch -d "$2" "$FIXTURE/cooldown/state/last-attempt"
+  [[ "$3" == "none" ]] || touch -d "$3" "$FIXTURE/cooldown/state/breaker"
+}
+
+# 21. A fresh cooldown sync is quiet.
+make_fixture cooldown-healthy "$SATURDAY"
+make_stubs "$FIXTURE/bin"
+seed_baseline
+quiet_automations "$SATURDAY"
+make_cooldown "2026-12-11 04:50" none none
+AH_NOW="$SATURDAY 11:00"
+run_check cooldown-healthy
+assert_exit "a fresh cooldown sync is a healthy day" 0 "$RC"
+assert_absent_finding "a fresh cooldown sync is not flagged" "cooldown:" "$OUT"
+
+# 22. A never-synced pin with a recent attempt is quiet: the rolling
+#     script's breaker owns that situation and trips at 5 days.
+make_fixture cooldown-never-synced "$SATURDAY"
+make_stubs "$FIXTURE/bin"
+seed_baseline
+quiet_automations "$SATURDAY"
+make_cooldown none "2026-12-11 04:50" none
+AH_NOW="$SATURDAY 11:00"
+run_check cooldown-never-synced
+assert_exit "a never-synced pin with a recent attempt is quiet" 0 "$RC"
+assert_absent_finding "never-synced with a fresh attempt is not flagged" \
+  "cooldown:" "$OUT"
+
+# 23. Sync marker 4 days stale: warning, still under the breaker limit.
+make_fixture cooldown-stale "$SATURDAY"
+make_stubs "$FIXTURE/bin"
+seed_baseline
+quiet_automations "$SATURDAY"
+make_cooldown "2026-12-08 04:50" none none
+AH_NOW="$SATURDAY 11:00"
+run_check cooldown-stale
+assert_exit "a stale cooldown sync exits 10" 10 "$RC"
+assert_finding "a 4-day-stale sync is a warning" "cooldown:stalled" "$OUT"
+
+# 24. Sync marker 8 days stale with the pin still active: critical, the
+#     breaker should have removed the pin by now.
+make_fixture cooldown-critical "$SATURDAY"
+make_stubs "$FIXTURE/bin"
+seed_baseline
+quiet_automations "$SATURDAY"
+make_cooldown "2026-12-04 04:50" none none
+AH_NOW="$SATURDAY 11:00"
+run_check cooldown-critical
+assert_finding "an 8-day-stale sync with an active pin is critical" \
+  "cooldown:stalled-critical" "$OUT"
+
+# 25. The breaker tripped: pin removed, packages installing live.
+make_fixture cooldown-breaker "$SATURDAY"
+make_stubs "$FIXTURE/bin"
+seed_baseline
+quiet_automations "$SATURDAY"
+mkdir -p "$FIXTURE/cooldown/state"
+touch -d "2026-12-09 04:50" "$FIXTURE/cooldown/state/breaker"
+AH_NOW="$SATURDAY 11:00"
+run_check cooldown-breaker
+assert_finding "a tripped breaker is reported" "cooldown:breaker" "$OUT"
 
 # Summary
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"

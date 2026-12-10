@@ -13,7 +13,10 @@
   _zsh_syntax_highlighting=/usr/share/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh
 
 ### Aliases
-alias update="sudo apt update -y && sudo apt upgrade -y && sudo apt full-upgrade -y && sudo flatpak update -y && sudo apt autoremove -y && sudo apt autoclean -y"
+### Each stage is prefixed with `time` so slow updates self-diagnose. The
+### apt update stage bounds its fetches so a degraded snapshot service
+### (the cooldown canary) fails in seconds instead of hanging on retries.
+alias update="time sudo apt -o Acquire::Retries=1 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 update -y && time sudo apt upgrade -y && time sudo apt full-upgrade -y && time sudo flatpak update -y && time sudo apt autoremove -y && time sudo apt autoclean -y"
 
 ### Git credential keyring — install gnome-keyring and unlock it at tty login
 # (pam_gnome_keyring creates/unlocks the "login" keyring with the account
