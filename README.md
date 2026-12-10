@@ -25,9 +25,6 @@ Provisioning symlinks entire trees against the clone without per-file mapping:
   `.bashrc`, `.zshenv`, `.vimrc`). Tmux reads `~/.config/tmux/tmux.conf` via
   the `config/tmux` symlink. Link `home/.cargo/config.toml` per file — never
   the whole `.cargo` tree, which rustup owns.
-- **`system/`** — Root-owned system configuration applied by the
-  `*-setup-scripts` provisioning repositories (currently the apt snapshot
-  cooldown kit, [system/apt-cooldown](./system/apt-cooldown/README.md)).
 
 ### XDG directories
 
