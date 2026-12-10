@@ -91,9 +91,6 @@ BACKUP_DIR="${AUTOMATION_HEALTH_BACKUP_DIR:-$HOME/Projects/backup-manager}"
 APT_CHECK="${AUTOMATION_HEALTH_APT_CHECK:-/usr/lib/update-notifier/apt-check}"
 RUN_DIR="${AUTOMATION_HEALTH_RUN_DIR:-/run}"
 PROC_DIR="${AUTOMATION_HEALTH_PROC_DIR:-/proc}"
-# The apt snapshot cooldown kit's pin and state; overridable for fixtures.
-COOLDOWN_CONF="${AUTOMATION_HEALTH_COOLDOWN_CONF:-/etc/apt/apt.conf.d/99-cooldown-snapshot}"
-COOLDOWN_STATE="${AUTOMATION_HEALTH_COOLDOWN_STATE:-/var/lib/apt-cooldown-snapshot}"
 
 command -v jq >/dev/null 2>&1 || {
   printf 'jq is required\n' >&2
@@ -927,9 +924,10 @@ check_oom() {
   return 0
 }
 
-# The apt snapshot cooldown kit deliberately holds apt seven days behind the
-# archive, so pending security updates are judged by how many consecutive
-# days the same set has stayed pending, not by whether the list is non-empty.
+# Pending security updates are judged by how many consecutive days the
+# same set has stayed pending, not by whether the list is non-empty:
+# unattended-upgrades should be landing security fixes nightly, so a set
+# that persists across days means the update pipeline stalled.
 check_security_updates() {
   local sec_count="" set_now="" set_old="" streak tmp n
   if [[ -x $APT_CHECK ]]; then
@@ -975,56 +973,6 @@ check_security_updates() {
       "Security updates pending for $streak consecutive days ($n packages)" \
       "The same set of security updates has now been pending for $streak daily checks." \
       "apt list --upgradable 2>/dev/null; sudo apt-get upgrade; then let the 04:30 reboot window run."
-  fi
-  return 0
-}
-
-# The cooldown kit's rolling script (system/apt-cooldown/) touches
-# /var/lib/apt-cooldown-snapshot/last-sync on every clean index sync and
-# leaves breaker while it has given up on snapshot.ubuntu.com. A stale
-# marker means Ubuntu security updates are pinned in place; a tripped
-# breaker means packages are installing live without the 7-day canary.
-# Absent pin and no breaker = the kit is not installed; stay quiet.
-check_cooldown() {
-  local id marker marker_age
-  if [[ ! -f "$COOLDOWN_CONF" ]]; then
-    if [[ -f "$COOLDOWN_STATE/breaker" ]]; then
-      breaker_age=$(((NOW_EPOCH - $(stat -c %Y "$COOLDOWN_STATE/breaker" 2>/dev/null ||
-        echo "$NOW_EPOCH")) / 86400))
-      add_finding "cooldown:breaker" warning \
-        "apt cooldown breaker tripped ${breaker_age} day(s) ago" \
-        "snapshot.ubuntu.com stalled past the limit, so the rolling script removed the 7-day pin; packages are installing from the live archive without the canary." \
-        "journalctl -u apt-cooldown-snapshot | tail -20; curl -sI https://snapshot.ubuntu.com/ubuntu/ | head -1"
-    else
-      sysfact cooldownPin "absent"
-    fi
-    return 0
-  fi
-  id="$(grep -oE '[0-9]{8}T[0-9]{6}Z' "$COOLDOWN_CONF" 2>/dev/null | head -1)" || id=""
-  sysfact cooldownSnapshot "${id:-unknown}"
-  if [[ -f "$COOLDOWN_STATE/last-sync" ]]; then
-    marker="$COOLDOWN_STATE/last-sync"
-  elif [[ -f "$COOLDOWN_STATE/last-attempt" ]]; then
-    # Never synced: the script's breaker judges by last attempt too, so a
-    # failing-but-running script stays quiet until the breaker trips, and
-    # a script that stopped running altogether ages out here.
-    marker="$COOLDOWN_STATE/last-attempt"
-  else
-    marker="$COOLDOWN_CONF" # no state dir at all: judge by the pin file
-  fi
-  marker_age=$(((NOW_EPOCH - $(stat -c %Y "$marker" 2>/dev/null ||
-    echo "$NOW_EPOCH")) / 86400))
-  sysfact cooldownSyncAgeDays "$marker_age"
-  if ((marker_age >= 5)); then
-    add_finding "cooldown:stalled-critical" critical \
-      "apt cooldown has not synced for ${marker_age} day(s) but the pin is still active" \
-      "The rolling script should have tripped its breaker by now and removed the pin; security updates are pinned to a stale snapshot and unattended-upgrades is likely fetching nothing for Ubuntu packages." \
-      "sudo journalctl -u apt-cooldown-snapshot | tail -20; ls -l $COOLDOWN_STATE/"
-  elif ((marker_age >= 2)); then
-    add_finding "cooldown:stalled" warning \
-      "apt cooldown has not synced for ${marker_age} day(s)" \
-      "snapshot.ubuntu.com has not served a clean index sync since then; Ubuntu security updates are pinned to the aging snapshot until it recovers or the breaker trips at 5 days." \
-      "sudo journalctl -u apt-cooldown-snapshot | tail -20; curl -sI https://snapshot.ubuntu.com/ubuntu/ | head -1"
   fi
   return 0
 }
@@ -1457,7 +1405,6 @@ cmd_check() {
   run_check swap check_swap
   run_check oom check_oom
   run_check security-updates check_security_updates
-  run_check cooldown check_cooldown
   run_check reboot-required check_reboot_required
   run_check timers check_timers
   run_check docker check_docker
