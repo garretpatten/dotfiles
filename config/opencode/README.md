@@ -204,7 +204,8 @@ start opencode.service`). An inactive unit with no daemon is critical
   `/run/reboot-required` age (a file from today's window is expected;
   only over 36 hours means the next window did not reboot), failed
   systemd units, the `reboot-window`, `server-maintenance`,
-  `apt-daily-upgrade`, and `projects-sync` timers (a timer that has
+  `apt-daily-upgrade`, `projects-sync`, and `files-sync` timers (a timer
+  that has
   never fired is flagged only when it also has no scheduled next
   trigger — a newly provisioned timer with a future first fire is
   healthy), Docker containers
@@ -213,6 +214,16 @@ start opencode.service`). An inactive unit with no daemon is critical
   (`outcome` or any step `FAILED` is critical; `lastSuccessAt` older
   than 8 days warns, 15 days is critical) and
   `~/.local/state/backup-mount.log` errors newer than the last success.
+- **Files Sync** — the weekly Proton Drive → T7 Shield SSD copy job
+  (a deterministic systemd user timer provisioned by ubuntu-setup-scripts
+  `config/server/files-sync.sh`, not an OpenCode automation, so it is
+  watched directly) reports through
+  `~/.local/state/files-sync/last-run.json`: a `failed` run is critical,
+  `partial` or `skipped` warns, any size conflict warns (the Proton
+  version was already downloaded beside the SSD copy with a dated
+  suffix), the last success older than 8 days warns and 15 days is
+  critical, and a missing result file warns — a fresh install before
+  its first Sunday run lands there too.
 
 An alert condition is emailed once, again only if it worsens, plus one
 reminder after 3 days if still open. If the last fire of the day cannot

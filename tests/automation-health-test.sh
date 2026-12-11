@@ -140,6 +140,11 @@ make_fixture() { # name [date-for-the-sync-log-mtime]
   recent="$(TZ='America/New_York' date -d "$FRIDAY 13:54" '+%FT%T.000Z')"
   printf '{"finishedAt": "%s", "outcome": "ok", "steps": [], "lastSuccessAt": "%s"}\n' \
     "$recent" "$recent" >"$backup/backups-last-run.json"
+  # A healthy Files Sync state so the files-sync checks are quiet by
+  # default: outcome ok with that morning's 6 AM ET run as lastSuccessAt.
+  mkdir -p "$STATE/files-sync"
+  printf '{"runDate": "%s", "outcome": "ok", "reason": null, "counts": {"listed": 3, "present": 3, "copied": 0, "failed": 0, "conflicts": 0}, "bytesCopied": 0, "conflicts": [], "failedFiles": [], "lastSuccessAt": "%s 06:00", "finishedAt": "%s 06:01:00"}\n' \
+    "$sync_date" "$sync_date" "$sync_date" >"$STATE/files-sync/last-run.json"
 }
 
 # Stub commands: every system source the checker touches is faked to a
@@ -154,6 +159,7 @@ make_stubs() {
   local maint_last="${STUB_MAINT_LAST-Sun 2026-12-06 05:00:00 EST}"
   local maint_next="${STUB_MAINT_NEXT-Sun 2026-12-13 05:00:00 EST}"
   local daemon_pid="${STUB_DAEMON_PID-4242}"
+  local files_sync_timer="${STUB_FILES_SYNC_TIMER-active}"
   cat >"$bin/opencode" <<'EOF'
 #!/usr/bin/env bash
 case "$1 $2" in
@@ -185,6 +191,7 @@ case "\$*" in
   *"show server-maintenance.timer -p NextElapseUSecRealtime"*) echo "$maint_next" ;;
   *"show apt-daily-upgrade.timer -p LastTriggerUSec"*) echo "Mon 2026-12-07 06:00:00 EST" ;;
   *"show apt-daily-upgrade.timer -p NextElapseUSecRealtime"*) echo "Wed 2026-12-09 06:00:00 EST" ;;
+  *"is-active files-sync.timer"*) echo "$files_sync_timer" ;;
   *"--failed"*) echo "" ;;
   *) echo active ;;
 esac
@@ -246,6 +253,7 @@ run_check() { # fixture-dir (informational) -> sets OUT, RC
     export AUTOMATION_HEALTH_RUN_DIR="$FIXTURE/run"
     export AUTOMATION_HEALTH_PROC_DIR="$FIXTURE/proc"
     export AUTOMATION_HEALTH_BACKUP_DIR="$HOME_DIR/Projects/backup-manager"
+    export AUTOMATION_HEALTH_FILES_SYNC_STATE="$STATE/files-sync"
     export AH_SPEC_FIXTURE="$FIXTURE/spec.txt"
     mkdir -p "$FIXTURE/run" "$FIXTURE/proc"
     printf 'MemTotal:  16000000 kB\nMemAvailable:  8000000 kB\nSwapTotal:  2000000 kB\nSwapFree:  2000000 kB\n' \
@@ -459,6 +467,7 @@ email_out="$(
 assert_contains "all-clear subject" "All clear, week of December 13" "$email_out"
 assert_contains "all-clear lists every automation" "GitHub Standards Audit" "$email_out"
 assert_contains "all-clear lists timers" "reboot-window.timer" "$email_out"
+assert_contains "all-clear lists the Files Sync result" "Files Sync" "$email_out"
 
 # 10. All-clear off: the same healthy Sunday sends nothing.
 make_fixture all-clear-off "$SUNDAY"
@@ -675,6 +684,74 @@ AH_NOW="$SATURDAY 11:00"
 run_check timer-wedged
 assert_finding "a wedged timer is flagged" \
   "timer:server-maintenance.timer:never-triggered" "$OUT"
+
+# Healthy automation states shared by the Files Sync cases below: with
+# every automation quiet, exactly one files-sync variable is under test.
+fs_seed_healthy() {
+  write_state sale-watch "{\"last_completed\": \"$SATURDAY\"}"
+  write_state github-security '{"date": "2026-12-07", "status": "completed"}'
+  write_state cyber-security-brief "{\"last_completed\": \"$FRIDAY\"}"
+  write_state weekly-market-wrap "{\"last_completed\": \"$FRIDAY\"}"
+  write_state morning-brief "{\"date\": \"$SATURDAY\", \"status\": \"sent\"}"
+  write_state github-audit "{\"date\": \"$FIRST\", \"status\": \"completed\"}"
+  write_state automation-health "{\"date\": \"$FRIDAY\", \"status\": \"completed\"}"
+}
+fs_write_state() { # json
+  printf '%s\n' "$1" >"$STATE/files-sync/last-run.json"
+}
+
+# 21. Files Sync: a failed run is critical and names its reason.
+make_fixture fs-failed "$SATURDAY"
+make_stubs "$FIXTURE/bin"
+seed_baseline
+fs_seed_healthy
+fs_write_state "{\"runDate\": \"$SATURDAY\", \"outcome\": \"failed\", \"reason\": \"t7-not-mounted\", \"counts\": {\"listed\": 0, \"present\": 0, \"copied\": 0, \"failed\": 1, \"conflicts\": 0}, \"bytesCopied\": 0, \"conflicts\": [], \"failedFiles\": [], \"lastSuccessAt\": null, \"finishedAt\": \"$SATURDAY 06:01:00\"}"
+AH_NOW="$SATURDAY 11:00"
+run_check fs-failed
+assert_finding "a failed Files Sync run is critical" "files-sync:failed" "$OUT"
+assert_contains "the failed finding names the reason" "t7-not-mounted" \
+  "$(findings_raw)"
+
+# 22. Files Sync: size conflicts warn even on an otherwise ok run.
+make_fixture fs-conflicts "$SATURDAY"
+make_stubs "$FIXTURE/bin"
+seed_baseline
+fs_seed_healthy
+fs_write_state "{\"runDate\": \"$SATURDAY\", \"outcome\": \"ok\", \"reason\": null, \"counts\": {\"listed\": 4, \"present\": 3, \"copied\": 0, \"failed\": 0, \"conflicts\": 1}, \"bytesCopied\": 0, \"conflicts\": [\"Books/a.bin\"], \"failedFiles\": [], \"lastSuccessAt\": \"$SATURDAY 06:00\", \"finishedAt\": \"$SATURDAY 06:01:00\"}"
+AH_NOW="$SATURDAY 11:00"
+run_check fs-conflicts
+assert_finding "size conflicts are a warning" "files-sync:conflicts" "$OUT"
+
+# 23. Files Sync: a missing result file warns.
+make_fixture fs-no-report "$SATURDAY"
+make_stubs "$FIXTURE/bin"
+seed_baseline
+fs_seed_healthy
+rm -rf "$STATE/files-sync"
+AH_NOW="$SATURDAY 11:00"
+run_check fs-no-report
+assert_finding "a missing Files Sync report warns" "files-sync:no-report" "$OUT"
+
+# 24. Files Sync: the last success going stale warns after 8 days.
+make_fixture fs-stale "$SATURDAY"
+make_stubs "$FIXTURE/bin"
+seed_baseline
+fs_seed_healthy
+fs_stale_day="$(TZ='America/New_York' date -d "$SATURDAY -9 days" '+%F')"
+fs_write_state "{\"runDate\": \"$fs_stale_day\", \"outcome\": \"ok\", \"reason\": null, \"counts\": {\"listed\": 3, \"present\": 3, \"copied\": 0, \"failed\": 0, \"conflicts\": 0}, \"bytesCopied\": 0, \"conflicts\": [], \"failedFiles\": [], \"lastSuccessAt\": \"$fs_stale_day 06:00\", \"finishedAt\": \"$fs_stale_day 06:01:00\"}"
+AH_NOW="$SATURDAY 11:00"
+run_check fs-stale
+assert_finding "a stale last success warns" "files-sync:stale" "$OUT"
+
+# 25. Files Sync: a missing or inactive timer warns like the others.
+make_fixture fs-timer-inactive "$SATURDAY"
+STUB_FILES_SYNC_TIMER="inactive" make_stubs "$FIXTURE/bin"
+seed_baseline
+fs_seed_healthy
+AH_NOW="$SATURDAY 11:00"
+run_check fs-timer-inactive
+assert_finding "an inactive files-sync timer warns" \
+  "timer:files-sync.timer:inactive" "$OUT"
 
 # Summary
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
