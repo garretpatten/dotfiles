@@ -18,7 +18,8 @@
 #
 # Overrides for tests: AUTOMATION_HEALTH_STATE_ROOT (state directory),
 # AUTOMATION_HEALTH_NOW ("YYYY-MM-DD HH:MM[:SS]"),
-# AUTOMATION_HEALTH_BACKUP_DIR (backup-manager checkout).
+# AUTOMATION_HEALTH_BACKUP_DIR (backup-manager checkout),
+# AUTOMATION_HEALTH_FILES_SYNC_STATE (files-sync state directory).
 set -u -o pipefail
 
 ET_TZ="America/New_York"
@@ -86,6 +87,7 @@ CONFIG="$STATE_ROOT/config.json"
 DOTFILES_DIR="$(cat "$HOME/.dotfiles_path" 2>/dev/null || echo "$HOME/Projects/dotfiles")"
 SPEC_FILE="$DOTFILES_DIR/config/opencode/scripts/provision-automations.sh"
 BACKUP_DIR="${AUTOMATION_HEALTH_BACKUP_DIR:-$HOME/Projects/backup-manager}"
+FILES_SYNC_STATE="${AUTOMATION_HEALTH_FILES_SYNC_STATE:-$HOME/.local/state/files-sync}"
 
 # System-source overrides keep the fixture tests deterministic.
 APT_CHECK="${AUTOMATION_HEALTH_APT_CHECK:-/usr/lib/update-notifier/apt-check}"
@@ -104,6 +106,7 @@ TIMERS_DATA="$WORK/timers.jsonl"
 MCP_DATA="$WORK/mcp.jsonl"
 SYSTEM_DATA="$WORK/system.jsonl"
 BACKUPS_DATA="$WORK/backups.json"
+FILES_SYNC_DATA="$WORK/files-sync.json"
 CHECKS=0
 trap 'rm -rf "$WORK"' EXIT
 
@@ -1044,6 +1047,19 @@ check_timers() {
       "The daily projects sync timer is missing or inactive; fixes to skills and scripts will not reach the server." \
       "systemctl --user status $t"
   fi
+  # User timer: the weekly Files Sync (ubuntu-setup-scripts
+  # config/server/files-sync.sh) keeps the T7 Shield SSD copy of the
+  # Proton Drive folders current.
+  t="files-sync.timer"
+  active="$(systemctl --user is-active "$t" 2>/dev/null)" || true
+  jq -cn --arg n "$t" --arg a "${active:-unknown}" \
+    '{name: $n, scope: "user", active: $a, lastTrigger: ""}' >>"$TIMERS_DATA"
+  if [[ "$active" != "active" ]]; then
+    add_finding "timer:$t:inactive" warning \
+      "Timer $t is ${active:-missing}" \
+      "The weekly Files Sync timer is missing or inactive; Proton Drive uploads stop reaching the T7 Shield SSD." \
+      "systemctl --user status $t; re-run the server extras provisioning"
+  fi
   # projects-sync.log is written by every timer run; dotfiles-sync.log is
   # only written when the dotfiles convergence job actually runs, so it
   # legitimately goes quiet when that job is skipped.
@@ -1211,6 +1227,90 @@ check_backup_mount_log() { # last_success_epoch
 }
 
 # ---------------------------------------------------------------------------
+# Files Sync
+# ---------------------------------------------------------------------------
+
+# The weekly Files Sync (provisioned by ubuntu-setup-scripts
+# config/server/files-sync.sh) copies Proton Drive folders down to the
+# T7 Shield SSD. It is a deterministic systemd user timer, not an OpenCode
+# automation, so it is watched directly: last-run.json carries the same
+# read-the-result-file contract as backup-manager's backups-last-run.json.
+# A failed run is critical; partial or skipped warns; any size conflict
+# warns (the Proton version was downloaded beside the SSD copy with a
+# dated suffix, and both stay until one side is resolved by hand); the
+# last success older than 8 days warns, 15 days is critical.
+check_files_sync() {
+  local fj="$FILES_SYNC_STATE/last-run.json"
+  local outcome last_success days conflicts copied failed
+  if [[ ! -f "$fj" ]] ||
+    ! outcome="$(jq -r '.outcome // empty' "$fj" 2>/dev/null)" ||
+    [[ -z "$outcome" ]]; then
+    add_finding "files-sync:no-report" warning \
+      "Files Sync result file is missing or unreadable" \
+      "$fj does not exist or is not readable JSON; the last sync outcome is unknown. A fresh install before its first Sunday run also lands here." \
+      "systemctl --user status files-sync.timer; run ~/.local/bin/files-sync --dry-run"
+    printf '{"available": false}\n' >"$FILES_SYNC_DATA"
+    return 0
+  fi
+  conflicts="$(jq -r '.counts.conflicts // 0' "$fj" 2>/dev/null)" || conflicts=0
+  copied="$(jq -r '.counts.copied // 0' "$fj" 2>/dev/null)" || copied=0
+  failed="$(jq -r '.counts.failed // 0' "$fj" 2>/dev/null)" || failed=0
+  last_success="$(jq -r '.lastSuccessAt // empty' "$fj" 2>/dev/null)" || last_success=""
+  local last_epoch=0
+  if [[ -n "$last_success" ]]; then
+    last_epoch="$(et -d "$last_success" +%s 2>/dev/null)" || last_epoch=0
+  fi
+  days=0
+  ((last_epoch > 0)) && days=$(((NOW_EPOCH - last_epoch) / 86400))
+  jq -n --arg outcome "$outcome" --arg last "$last_success" --argjson days "$days" \
+    --argjson conflicts "$conflicts" --argjson copied "$copied" \
+    --argjson failed "$failed" \
+    '{available: true, outcome: $outcome, lastSuccessAt: $last,
+      daysSinceSuccess: $days, copied: $copied, failed: $failed,
+      conflicts: $conflicts}' >"$FILES_SYNC_DATA"
+  case "$outcome" in
+    failed)
+      local reason
+      reason="$(jq -r '.reason // "unknown"' "$fj" 2>/dev/null)" || reason="unknown"
+      add_finding "files-sync:failed" critical \
+        "Files Sync run failed (reason: $reason)" \
+        "The last weekly Proton Drive to T7 Shield sync did not complete; new uploads are not reaching the SSD copy." \
+        "tail $FILES_SYNC_STATE/run.log; run ~/.local/bin/files-sync --dry-run"
+      ;;
+    partial)
+      add_finding "files-sync:partial" warning \
+        "Files Sync run was partial ($failed file(s) failed)" \
+        "The last sync copied what it could but some files failed; the SSD copy stays incomplete until a later run retries them." \
+        "tail $FILES_SYNC_STATE/run.log"
+      ;;
+    skipped)
+      add_finding "files-sync:skipped" warning \
+        "Files Sync run was skipped (lock held)" \
+        "A previous run was still in flight when the timer fired; the sync may be running very long or wedged." \
+        "systemctl --user status files-sync.service; tail $FILES_SYNC_STATE/run.log"
+      ;;
+  esac
+  if ((conflicts > 0)); then
+    add_finding "files-sync:conflicts" warning \
+      "Files Sync has $conflicts size conflict(s)" \
+      "File(s) exist on both sides with different sizes; the Proton version was downloaded beside the SSD copy with a dated suffix, and both copies stay until one side is resolved by hand." \
+      "jq -r '.conflicts[]' $fj"
+  fi
+  if ((days > 15)); then
+    add_finding "files-sync:stale-critical" critical \
+      "Last successful Files Sync was $days days ago" \
+      "lastSuccessAt in last-run.json is more than 15 days old (weekly plus generous slack)." \
+      "systemctl --user list-timers files-sync.timer; run ~/.local/bin/files-sync"
+  elif ((days > 8)); then
+    add_finding "files-sync:stale" warning \
+      "Last successful Files Sync was $days days ago" \
+      "lastSuccessAt in last-run.json is more than 8 days old (weekly plus slack)." \
+      "systemctl --user list-timers files-sync.timer; run ~/.local/bin/files-sync"
+  fi
+  return 0
+}
+
+# ---------------------------------------------------------------------------
 # Guard / state
 # ---------------------------------------------------------------------------
 
@@ -1358,6 +1458,7 @@ assemble_report() { # kind (report|all-clear|test)
     --argjson mcp "$(jq -sc '.' "$MCP_DATA" 2>/dev/null || echo '[]')" \
     --argjson system "$(jq -sc 'add // {}' "$SYSTEM_DATA" 2>/dev/null || echo '{}')" \
     --argjson backups "$(cat "$BACKUPS_DATA" 2>/dev/null || echo '{}')" \
+    --argjson filesSync "$(cat "$FILES_SYNC_DATA" 2>/dev/null || echo '{}')" \
     --arg undelivered "$([[ -f "$PENDING" ]] &&
       et -d "@$(stat -c %Y "$PENDING" 2>/dev/null || echo "$NOW_EPOCH")" '+%F' || echo '')" \
     --argjson summary "$(jq -cn --argjson c "$CHECKS" --argjson a \
@@ -1368,7 +1469,8 @@ assemble_report() { # kind (report|all-clear|test)
         warnings: ($f - $crit)}')" \
     '{generatedAt: $generatedAt, today: $today, kind: $kind,
       automations: $automations, findings: $findings, timers: $timers,
-      mcp: $mcp, system: $system, backups: $backups, summary: $summary,
+      mcp: $mcp, system: $system, backups: $backups,
+      filesSync: $filesSync, summary: $summary,
       undelivered: (if $undelivered == "" then null else $undelivered end)}' \
     >"$REPORT"
   n_findings="$(jq '.summary.findings' "$REPORT")"
@@ -1382,6 +1484,7 @@ cmd_check() {
   : >"$MCP_DATA"
   : >"$SYSTEM_DATA"
   printf '{}\n' >"$BACKUPS_DATA"
+  printf '{}\n' >"$FILES_SYNC_DATA"
   if [[ "$FORCE_TEST" == 1 ]]; then
     add_finding "test:canned" warning \
       "This is a test alert from Automation Health" \
@@ -1410,6 +1513,7 @@ cmd_check() {
   run_check docker check_docker
   run_check tailscale check_tailscale
   run_check backups check_backups
+  run_check files-sync check_files_sync
 
   local n_findings
   n_findings="$(assemble_report report)"
@@ -1586,7 +1690,14 @@ fmt_inventory() {
   out+=" - Failed units: $(jq -r '.system.failedUnits // "0"' "$REPORT")"$'\n'
   out+=" - Security updates: $(jq -r '.system.securityUpdatesPending // "0"' "$REPORT") pending ($(jq -r '.system.securityUpdatesStreakDays // "0"' "$REPORT")-day streak)"$'\n'
   out+=$'\n'"Backups:"$'\n'
-  out+=" - Last success: $(jq -r '.backups.lastSuccessAt // "unknown"' "$REPORT") ($(jq -r '.backups.outcome // "unknown"' "$REPORT"), $(jq -r '.backups.daysSinceSuccess // "?"' "$REPORT") day(s) ago)"
+  out+=" - Last success: $(jq -r '.backups.lastSuccessAt // "unknown"' "$REPORT") ($(jq -r '.backups.outcome // "unknown"' "$REPORT"), $(jq -r '.backups.daysSinceSuccess // "?"' "$REPORT") day(s) ago)"$'\n'
+  out+=$'\n'"Files Sync:"$'\n'
+  if [[ "$(jq -r '.filesSync.available // false' "$REPORT")" == "true" ]]; then
+    out+=" - Last run: $(jq -r '.filesSync.outcome // "unknown"' "$REPORT") — $(jq -r '.filesSync.copied // "?"' "$REPORT") copied, $(jq -r '.filesSync.failed // "?"' "$REPORT") failed, $(jq -r '.filesSync.conflicts // "?"' "$REPORT") conflict(s)"$'\n'
+    out+=" - Last success: $(jq -r '.filesSync.lastSuccessAt // "unknown"' "$REPORT")"
+  else
+    out+=" - No report yet (first run pending or timer not provisioned)"
+  fi
   printf '%s' "$out"
 }
 
