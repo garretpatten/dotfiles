@@ -175,6 +175,25 @@ case "$1 $2" in
     printf ']}\n'
     ;;
   "mcp list")
+    # STUB_MCP_BEHAVIOR (read at run time) simulates a cold service:
+    #   fail-first:N — print nothing for the first N calls, then the table
+    #   garbage      — always print text with no status lines
+    if [[ -n "${STUB_MCP_BEHAVIOR:-}" ]]; then
+      cf="$(dirname "$0")/mcp-list-count"
+      n="$(cat "$cf" 2>/dev/null || echo 0)"
+      case "$STUB_MCP_BEHAVIOR" in
+        "fail-first:"*)
+          if ((n < ${STUB_MCP_BEHAVIOR#fail-first:})); then
+            printf '%s' $((n + 1)) >"$cf"
+            exit 0
+          fi
+          ;;
+        "garbage")
+          printf 'service is booting\n'
+          exit 0
+          ;;
+      esac
+    fi
     printf '✓ calendar  connected\n✓ tasks  connected\n✓ github  connected\n✓ gmail  connected\n'
     ;;
   *) exit 0 ;;
@@ -255,6 +274,10 @@ run_check() { # fixture-dir (informational) -> sets OUT, RC
     export AUTOMATION_HEALTH_BACKUP_DIR="$HOME_DIR/Projects/backup-manager"
     export AUTOMATION_HEALTH_FILES_SYNC_STATE="$STATE/files-sync"
     export AH_SPEC_FIXTURE="$FIXTURE/spec.txt"
+    # Tests run the MCP retry with no wait; cases set STUB_MCP_BEHAVIOR to
+    # simulate a cold service racing the `mcp list` call.
+    export STUB_MCP_BEHAVIOR="${STUB_MCP_BEHAVIOR:-}"
+    export MCP_RETRY_SECONDS="${MCP_RETRY_SECONDS:-0}"
     mkdir -p "$FIXTURE/run" "$FIXTURE/proc"
     printf 'MemTotal:  16000000 kB\nMemAvailable:  8000000 kB\nSwapTotal:  2000000 kB\nSwapFree:  2000000 kB\n' \
       >"$FIXTURE/proc/meminfo"
@@ -752,6 +775,40 @@ AH_NOW="$SATURDAY 11:00"
 run_check fs-timer-inactive
 assert_finding "an inactive files-sync timer warns" \
   "timer:files-sync.timer:inactive" "$OUT"
+
+# 26. MCP: a cold service races the `mcp list` call — the first attempts
+#     return an empty table while the connections re-establish, so the
+#     checker retries and recovers instead of reporting every server down
+#     (the 2026-12-13 13:00 ET false alert).
+make_fixture mcp-cold-race "$SATURDAY"
+make_stubs "$FIXTURE/bin"
+STUB_MCP_BEHAVIOR="fail-first:2" # the stub reads this at run time
+seed_baseline
+fs_seed_healthy
+AH_NOW="$SATURDAY 11:00"
+run_check mcp-cold-race
+assert_absent_finding "a cold service is retried, not reported" \
+  "mcp:gmail:down" "$OUT"
+assert_absent_finding "no unparseable finding when a retry recovers" \
+  "mcp:unparseable" "$OUT"
+assert_contains "two empty tables were consumed by retries" "2" \
+  "$(cat "$FIXTURE/bin/mcp-list-count" 2>/dev/null)"
+
+# 27. MCP: output that never carries status lines is reported once, with
+#     the raw output saved for the next investigation.
+make_fixture mcp-garbage "$SATURDAY"
+make_stubs "$FIXTURE/bin"
+STUB_MCP_BEHAVIOR="garbage" # the stub reads this at run time
+seed_baseline
+fs_seed_healthy
+AH_NOW="$SATURDAY 11:00"
+run_check mcp-garbage
+assert_exit "garbage MCP output exits 10" 10 "$RC"
+assert_finding "unparseable MCP output is reported" "mcp:unparseable" "$OUT"
+assert_finding "a garbage table reads each server as down" \
+  "mcp:gmail:down" "$OUT"
+assert_contains "the raw output is saved for investigation" "service is booting" \
+  "$(cat "$STATE/automation-health/mcp-raw.txt" 2>/dev/null)"
 
 # Summary
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"

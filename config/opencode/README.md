@@ -193,7 +193,12 @@ experimental.automation.list` must contain every spec entry with the
 start opencode.service`). An inactive unit with no daemon is critical
   — nothing can fire. The `calendar`, `tasks`, `github`, and
   machine-local `gmail` MCP servers must be connected; `gmail` down is
-  critical (it is the only email path, including this alert).
+  critical (it is the only email path, including this alert). The MCP
+  status is retried three times five seconds apart before anything is
+  reported, because a cold service re-establishes MCP connections for
+  about a second after an automation fires and one early empty
+  `opencode mcp list` read as every server down; output that still
+  cannot be parsed is saved to `mcp-raw.txt` in the state directory.
 - **The server** — disk (80% warning / 90% or under 5 GiB free critical
   on `/`, `/home`, and every real mounted filesystem including the T7
   Shield while attached), inodes, memory available, swap, out-of-memory

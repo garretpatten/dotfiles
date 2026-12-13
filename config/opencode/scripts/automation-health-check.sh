@@ -27,6 +27,9 @@ GRACE_MINUTES=30
 HUNG_RUN_SECONDS=$((90 * 60))
 LOG_SIZE_LIMIT=$((50 * 1024 * 1024))
 REMINDER_AFTER_SECONDS=$((3 * 86400))
+# Wait between `opencode mcp list` attempts when the output carries no
+# status lines; the tests run with 0 to keep cases fast.
+MCP_RETRY_SECONDS="${MCP_RETRY_SECONDS:-5}"
 
 MODE=""
 DRY_RUN=0
@@ -616,11 +619,24 @@ check_automation_list() {
 
 # The MCP servers the automations depend on; gmail is the only email path.
 check_mcp() {
-  local out line server connected
-  if ! out="$(opencode mcp list 2>/dev/null)"; then
+  local out line server connected attempt
+  # A cold service (restart, or the idle eviction before this session's
+  # first automation) re-establishes MCP connections over roughly a second
+  # and `opencode mcp list` can return an empty table inside that window
+  # (seen 2026-12-13 13:00 ET: exit 0, no server lines, so every server
+  # read as "unknown" and the alert cried wolf). Retry briefly before
+  # declaring anything.
+  for attempt in 1 2 3; do
+    out="$(opencode mcp list 2>/dev/null)" || out=""
+    if grep -q "connected" <<<"$out"; then
+      break
+    fi
+    ((attempt < 3)) && sleep "$MCP_RETRY_SECONDS"
+  done
+  if [[ -z "$out" ]]; then
     add_finding "mcp:unreachable" warning \
       "MCP status could not be read" \
-      "opencode mcp list failed; the MCP connections are unverified this run." \
+      "opencode mcp list failed on every attempt; the MCP connections are unverified this run." \
       "Check that opencode.service is running."
     return 0
   fi
@@ -650,10 +666,12 @@ check_mcp() {
     fi
   done
   if ! grep -q "connected" <<<"$out"; then
+    # Keep the raw output so the next investigation starts with evidence.
+    printf '%s\n' "$out" >"$STATE_ROOT/mcp-raw.txt"
     add_finding "mcp:unparseable" warning \
       "MCP status could not be parsed" \
-      "opencode mcp list produced no recognizable lines; the parser is lenient rather than guessing." \
-      "Inspect the output of: opencode mcp list"
+      "opencode mcp list produced no recognizable lines on 3 attempts; the parser is lenient rather than guessing." \
+      "Inspect the saved output: $STATE_ROOT/mcp-raw.txt"
   fi
   return 0
 }
@@ -1659,7 +1677,12 @@ fmt_findings_html() { # findings-json-array -> <li> block
 }
 
 html_esc() {
-  sed 's/&/\&amp;/g; s/</\&lt;/g; s/>/\&gt;/g' <<<"$1"
+  # With no argument, escape stdin instead — the inventory and pending
+  # HTML builders pipe into this (argless calls hit `$1: unbound
+  # variable` under set -u and silently emptied the Sunday all-clear).
+  local s
+  if (($#)); then s="$1"; else s="$(cat)"; fi
+  sed 's/&/\&amp;/g; s/</\&lt;/g; s/>/\&gt;/g' <<<"$s"
 }
 
 # One line per item for the Sunday all-clear inventory. Every number and
