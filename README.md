@@ -135,9 +135,9 @@ Contribution and automation notes for agents live in [`AGENTS.md`](./AGENTS.md).
   machines link the `opencode.work.jsonc` variant (see
   [Work machines](#work-machines)). Global skills live in
   `config/opencode/skills/` (`github-audit`, `github-security-issues`,
-  `resolve-issue`, `sale-watch`, `morning-brief`, `cyber-security-brief`,
-  `weekly-market-wrap`, `automation-health`, `week-ahead`, and the pinned
-  [obsidian-skills] submodule). Consumers fetch the pinned
+  `resolve-issue`, `sale-watch`, `morning-brief`, `personal-reporter`,
+  `cyber-security-brief`, `weekly-market-wrap`, `automation-health`,
+  `week-ahead`, and the pinned [obsidian-skills] submodule). Consumers fetch the pinned
   skills with `git submodule update --init --recursive`; maintainers bump it
   intentionally (the `ups` alias) and commit the new pointer.
 

@@ -413,7 +413,7 @@ false` in its config turns it off).
 The automations live only in the OpenCode service database, so a rebuilt
 server starts with none. `scripts/provision-automations.sh` recreates
 them idempotently over the server API (`opencode api`): it creates the
-eight entries when missing, replaces same-named entries whose schedule
+nine entries when missing, replaces same-named entries whose schedule
 or command drifted, and leaves every other automation alone. It needs the
 OpenCode background service up; on the home server that service runs
 under a systemd user unit (`opencode.service`) provisioned by
