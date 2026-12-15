@@ -72,7 +72,8 @@ the global config and exists outside this repo). It points at
 port, and `{env:…}` credential references as the committed Google servers,
 requesting only `https://www.googleapis.com/auth/gmail.modify offline_access`.
 It exists for the scheduled email automations — Morning Brief, the Cyber
-Security Morning Brief, and the Weekly Market Wrap — which need an
+Security Morning Brief, the Weekly Market Wrap, and the Personal
+Reporter — which need an
 unattended `send_message`; the system config allows `send_message`,
 read-only reads, and asks before every other Gmail tool. On the home
 server the `/etc/opencode/opencode.jsonc` block is written by

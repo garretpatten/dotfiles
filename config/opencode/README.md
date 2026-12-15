@@ -27,6 +27,10 @@ and how a scheduled skill runs.
 - **`morning-brief`** — daily Morning Brief email: calendar, due and
   overdue Google Tasks, saint and liturgical observance, weather,
   today-relevant markets, headlines, and top sales (documented below).
+- **`personal-reporter`** — daily Personal Reporter digest email:
+  notable new developments across sports, North Georgia local news, his
+  two schools and BC sports, and his employer nCino, driven by coverage
+  rules in a Notes-tree file (documented below).
 - **`github-audit`** — monthly audit of all owned GitHub repositories
   against
   [garretpatten/github-standards](https://github.com/garretpatten/github-standards),
@@ -149,6 +153,47 @@ It is read-only everywhere except its state file:
 `{"date", "status": "sent"}` (ET), written only after the send
 succeeded, so a later same-day fire exits after one line and a failed
 send leaves the retry armed without risking a duplicate email.
+
+## Personal Reporter
+
+`skills/personal-reporter/` replaces the former Personal Reporter Grok
+Bot. Each evening run builds Garret's digest of notable new developments
+since the last digest: sports (Braves, Yankees, Devils, Giants, Hawks,
+Chelsea, USMNT, plus Man City, College Football Top 25/CFP, star-level
+blockbuster moves, labor news, and Atlanta NHL expansion), local news
+(Milton, Alpharetta, Cumming, Roswell, Johns Creek, Woodstock, and the
+surrounding North Fulton / Forsyth / Cherokee area), his two schools
+(CBA Lincroft NJ and Boston College) and BC sports, and his employer
+nCino (NASDAQ: NCNO — products, partnerships, customers, earnings and
+guidance, analyst rating changes, and 5%+ NCNO moves).
+
+The rules live in a Notes-tree coverage file the run reads every time
+and follows exactly:
+`$HOME/Notes/Computers/AI/Agents/Personal Reporter/coverage.md`. The
+run researches with `websearch` and `webfetch` (the Grok-era X
+connector is gone; NCNO quotes come from stockanalysis.com and Yahoo
+Finance), opens every source page to verify its publish date before
+including an item, and skips anything already listed in the no-repeat
+log `$HOME/Notes/Computers/AI/Agents/Personal Reporter/reported.md`,
+which it appends to and trims to ~30 days. It never posts, replies,
+trades, or contacts anyone, and never touches restaurant reservations.
+
+Delivery is exactly one email from the connected Gmail account to
+`garret.patten@proton.me` (plain text plus email-safe HTML, subject
+`Personal Reporter — <Weekday>, <Month Day>`, casual, short, no emoji,
+no exclamation points, bullets grouped Sports / Local / Schools /
+BC Sports / nCino with empty groups omitted). A day with nothing new
+and notable sends nothing at all.
+
+It is read-only everywhere except the no-repeat log and its state file:
+`$HOME/.local/state/personal-reporter/run-state.json` holds
+`{"lastScheduledRun", "status": "started" | "completed" | "failed",
+"completedAt", "lastDigestCompletedAt"}` (ET). A run writes `started`
+before working and `completed` — setting `lastDigestCompletedAt` — only
+after a successful send or a confirmed nothing-new day, so the 9 PM
+retry no-ops once the day is done; a failure sets `failed`, sends
+nothing, and leaves `lastDigestCompletedAt` unchanged so the retry
+covers the same window.
 
 ## Automation Health
 
@@ -352,6 +397,9 @@ false` in its config turns it off).
 - Morning Brief runs daily at 8:00 AM ET (the main run), with 9:00 and
   10:00 AM ET retries; the state guard keeps a later fire from sending
   a second brief.
+- Personal Reporter runs daily at 7:00 PM ET, retry at 9:00 PM ET; the
+  completion guard keeps the retry from re-running a finished day, and
+  a nothing-new day sends no email at all.
 - The `@skill` mention loads the skill deterministically for the headless
   run instead of relying on the model noticing its description.
 - `--auto` approves the permissions the runs need (read/edit, shell,
@@ -446,6 +494,18 @@ guard is per week. It is written only after the send succeeded; the
 and a failed send leaves the file unwritten (or holding an older
 week), arming the retry.
 
-All eight files are machine-local state that provisioning never
+Personal Reporter writes
+`$HOME/.local/state/personal-reporter/run-state.json` holding
+`{"lastScheduledRun": "<YYYY-MM-DD>", "status": "started" |
+"completed" | "failed", "completedAt": <ISO timestamp or null>,
+"lastDigestCompletedAt": <ISO timestamp or null>}` (ET). The run sets
+`started` before working and `completed` — stamping both
+`completedAt` and `lastDigestCompletedAt` — only after the digest was
+sent or the day confirmed nothing-new; a failed run sets `failed`,
+sends nothing, and keeps `lastDigestCompletedAt` so the 9 PM retry
+re-runs with the same window. Replacing the Grok Bot's
+`/home/box/agent-data/personal-reporter/run-state.json`.
+
+All nine files are machine-local state that provisioning never
 touches: the synced note and the GitHub issues are shared, the schedule
 state is not.
