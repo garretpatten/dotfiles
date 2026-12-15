@@ -126,7 +126,9 @@ subject `Morning Brief — <Weekday>, <Month Day>`:
 
 - **Calendar** (Calendar MCP, read-only): today's events from Garret's
   Personal, Family, and Work calendars plus the subscribed Liturgical
-  and US Holidays calendars; Google Tasks items are excluded from
+  and US Holidays calendars, and games from the subscribed team
+  calendars (New York Giants, New Jersey Devils, Boston College men's
+  hockey; USMNT via websearch); Google Tasks items are excluded from
   calendar results.
 - **Tasks** (Tasks MCP, read-only): open tasks from the Tasks and
   Systems lists that are overdue or due today.

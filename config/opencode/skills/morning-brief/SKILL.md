@@ -1,6 +1,6 @@
 ---
 name: Morning Brief
-description: Send Garret's daily Morning Brief by email — today's calendar events, due and overdue Google Tasks, saint and liturgical observance, Milton GA weather, today-relevant market items, headline news, and top sales from the Sale Watch note — gathered with the Calendar and Tasks MCP servers plus websearch. Replaces the former Morning Briefing and Today's Saint Grok automations. Use for the scheduled morning run or any request to send the brief.
+description: Send Garret's daily Morning Brief by email — today's calendar events and followed-team games, due and overdue Google Tasks, saint and liturgical observance, Milton GA weather, today-relevant market items, headline news, and top sales from the Sale Watch note — gathered with the Calendar and Tasks MCP servers plus websearch. Replaces the former Morning Briefing and Today's Saint Grok automations. Use for the scheduled morning run or any request to send the brief.
 ---
 
 # Morning Brief
@@ -53,6 +53,15 @@ yet sent" is a failed run.
      resolve the subscribed **Liturgical** and **US Holidays** calendar
      IDs, note any US holiday and the day's feast or liturgical
      observance, and name the liturgical day for the Today line.
+     Also use `list_calendars` to resolve the subscribed team
+     calendars — **New York Giants** (NFL), **New Jersey Devils**
+     (NHL), and the imported Boston College men's hockey schedule
+     calendar (summary ending "Men's Hockey Schedule - bceagles.com")
+     — and read each for a game today. USMNT soccer has no subscribed
+     calendar: use `websearch` to check whether the United States
+     men's national team plays today. A game is a Calendar item; tag
+     it `[NFL]`, `[NHL]`, `[NCAA]`, or `[USMNT]` with opponent and
+     time.
      Google Tasks items can show up in calendar results: exclude
      anything that is a task (event type "task"/"fromTasks", a
      tasks.google.com link, or a title matching an open item from his
@@ -109,7 +118,11 @@ yet sent" is a failed run.
       any.
    2. **Calendar** — all-day items first, then timed items in order,
       with 24-hour time, title, location if set, and calendar name when
-      it is Family or Work. Calendar events only, no tasks.
+      it is Family or Work. Include any followed-team game — New York
+      Giants, New Jersey Devils, Boston College men's hockey, or USMNT
+      — found while gathering, each tagged `[NFL]`, `[NHL]`, `[NCAA]`,
+      or `[USMNT]` with opponent and 24-hour time. Calendar events
+      only, no tasks.
    3. **Tasks** — an "Overdue" subsection only when at least one task is
       overdue (omit it entirely otherwise), then "Due today" (write
       "None." if empty). Mark each line `[Tasks]` or `[Systems]`; if a
