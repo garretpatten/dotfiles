@@ -66,6 +66,8 @@ yet sent" is a failed run.
      due later. If the MCP call fails with an auth error, write "Google
      Tasks unavailable (needs re-authorization)" in that section and
      mention it in the run report.
+   - **Weather** for Milton, GA 30004: today's conditions, high and
+     low, precipitation chance, and any alerts (`websearch`/`webfetch`).
    - **Today's Saint**: determine whether today has a proper observance
      on the General Roman Calendar of the Roman Catholic Church (Latin
      Rite, ordinary form): a solemnity, feast, obligatory memorial, or
@@ -81,8 +83,6 @@ yet sent" is a failed run.
      cross-check). Never invent a saint to fill the day. If there is no
      such observance, omit the Today's Saint section entirely (the
      Today line still names the liturgical day).
-   - **Weather** for Milton, GA 30004: today's conditions, high and
-     low, precipitation chance, and any alerts (`websearch`/`webfetch`).
    - **Financial markets**: only items relevant to today, such as
      scheduled data releases, central-bank decisions, earnings due
      today, or developments already reported today that are moving
@@ -107,25 +107,10 @@ yet sent" is a failed run.
    total. Section order:
    1. **Today** — the date, the feast or observance, and the holiday if
       any.
-   2. **Today's Saint** (only when a proper observance was found) —
-      succinct, about 60–80 words total. One list with exactly these
-      bullets:
-      - **Saint**: name and today's rank on the General Roman Calendar
-        (if several share the date, lead with the highest rank and name
-        the others in a few words).
-      - **Patronage**: customary patronage in a few words, or "No
-        widely attested patronage."
-      - **Lived**: birth–death years or centuries and place, noting
-        uncertainty briefly.
-      - **Life**: one or two sentences, limited to what is historically
-        or traditionally attested; never present legend as fact.
-
-      No quotes.
-
-   3. **Calendar** — all-day items first, then timed items in order,
+   2. **Calendar** — all-day items first, then timed items in order,
       with 24-hour time, title, location if set, and calendar name when
       it is Family or Work. Calendar events only, no tasks.
-   4. **Tasks** — an "Overdue" subsection only when at least one task is
+   3. **Tasks** — an "Overdue" subsection only when at least one task is
       overdue (omit it entirely otherwise), then "Due today" (write
       "None." if empty). Mark each line `[Tasks]` or `[Systems]`; if a
       task has a time, show it in 24-hour format. No upcoming or
@@ -157,17 +142,32 @@ yet sent" is a failed run.
       its own line ("Overdue:", "Due today:") and indent each task under
       it with two spaces and a dash (" - [Systems] Example task").
 
-   5. **Weather — Milton, GA**
+   4. **Weather — Milton, GA**
+   5. **Today's Saint** (only when a proper observance was found) —
+      succinct, about 60–80 words total. One list with exactly these
+      bullets:
+      - **Saint**: name and today's rank on the General Roman Calendar
+        (if several share the date, lead with the highest rank and name
+        the others in a few words).
+      - **Patronage**: customary patronage in a few words, or "No
+        widely attested patronage."
+      - **Lived**: birth–death years or centuries and place, noting
+        uncertainty briefly.
+      - **Life**: one or two sentences, limited to what is historically
+        or traditionally attested; never present legend as fact.
+
+      No quotes.
+
    6. **Financial Markets**
-   7. **Top Sales** — one to three bullets, largest sale first, then
-      second and third largest. Each bullet is one short line: store,
-      the discount and what it covers, any code, the end date if
-      listed, and the shop link (an `<a href>` in HTML, the bare URL in
-      plain text). If no sale qualifies, replace the list with the
-      single line "No big sales right now."
-   8. **Tech**
-   9. **US News**
-   10. **World News**
+   7. **Tech**
+   8. **US News**
+   9. **World News**
+   10. **Top Sales** — one to three bullets, largest sale first, then
+       second and third largest. Each bullet is one short line: store,
+       the discount and what it covers, any code, the end date if
+       listed, and the shop link (an `<a href>` in HTML, the bare URL in
+       plain text). If no sale qualifies, replace the list with the
+       single line "No big sales right now."
 
    Do not include anything about tomorrow (no tomorrow events or tasks).
    Do not send a separate Today's Saint email.
