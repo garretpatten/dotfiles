@@ -132,13 +132,17 @@ subject `Morning Brief — <Weekday>, <Month Day>`:
   calendar results.
 - **Tasks** (Tasks MCP, read-only): open tasks from the Tasks and
   Systems lists that are overdue or due today.
+- **Weather** for Milton, GA 30004.
 - **Today's Saint**: a proper observance on the General Roman Calendar
   only — solemnity, feast, or memorial; the section is omitted on a
   feria, and the Today line still names the liturgical day.
-- **Weather** for Milton, GA 30004, **financial markets** limited to
-  today-relevant items, **Tech/US/World News** one-liners from the last
-  24 hours, and **Top Sales** read from the Sale Watch State note
-  (read-only, ~30%+ off, top three by discount).
+- **Financial markets** limited to today-relevant items,
+  **Tech/US/World News** one-liners from the last 24 hours, and
+  **Top Sales** read from the Sale Watch State note (read-only, ~30%+
+  off, top three by discount).
+
+The email sections follow that order, led by a Today line (date, feast
+or observance, holiday).
 
 It is read-only everywhere except its state file:
 `$HOME/.local/state/morning-brief/run-state.json` holds
