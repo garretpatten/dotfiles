@@ -1,6 +1,6 @@
 ---
 name: Cyber Security Morning Brief
-description: Run the weekday Cyber Security Morning Brief — research security news from the past 24 hours (critical CVEs, FinTech incidents, application/product security trends, financial-services regulatory items) and send exactly one HTML-formatted brief email from the connected Gmail account to garret.patten@ncino.com. Use for the scheduled weekday morning run or any request to send the security brief.
+description: Run the weekday Cyber Security Morning Brief — research security news since the previous brief (critical CVEs, FinTech incidents, application/product security trends, financial-services regulatory items) and send exactly one HTML-formatted brief email from the connected Gmail account to garret.patten@ncino.com. Use for the scheduled weekday morning run or any request to send the security brief.
 ---
 
 # Cyber Security Morning Brief
@@ -35,8 +35,14 @@ December 7`).
    A missing file, unparsable content, or any other date counts as not
    completed.
 
-3. **Research the past 24 hours** with `websearch`, running several
-   targeted searches rather than one broad query:
+3. **Research the window since the previous brief** with `websearch`,
+   running several targeted searches rather than one broad query. The
+   window comes from the state file's `last_completed` (read in step 2):
+   normally the previous weekday — the past 24 hours. On a Monday, and
+   whenever the previous brief is older than one day (a holiday with no
+   run, a failed send), cover everything back to it — about 72 hours on
+   a normal Monday, so news from Friday morning through Sunday is never
+   skipped:
    - newly disclosed critical or high-severity CVEs, zero-days, and
      actively exploited vulnerabilities;
    - breaches, attacks, regulatory actions, or incidents at banks,
@@ -48,8 +54,8 @@ December 7`).
      SSC, or data-protection authorities.
 
    Only include items attributable to a source found in this run, and
-   prefer factual reporting over speculation. Discard anything older than
-   24 hours or too thin to act on.
+   prefer factual reporting over speculation. Discard anything older
+   than the window or too thin to act on.
 
 4. **Write the items.** Keep the entire email body under 350 words. Work
    through five sections; for each, write the material items, or exactly

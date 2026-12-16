@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Morning Brief daily runner — invokes the morning-brief skill headlessly.
 # Lives in this repo; the OpenCode automation references it through
-# ~/.dotfiles_path. Scheduled daily at 08:00, 09:00, and 10:00
-# America/New_York; the skill's state guard makes the later fires fast
-# no-ops after a successful send.
+# ~/.dotfiles_path. Scheduled daily at 06:00 and 08:00
+# America/New_York; the skill's state guard makes the later fire a fast
+# no-op after a successful send.
 set -euo pipefail
 
 state_dir="$HOME/.local/state/morning-brief"

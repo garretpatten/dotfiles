@@ -64,8 +64,16 @@ other event).
      Work (`664db7d7a21593f320238c5cb35af170866796e1cbbd2ae3becc058e9322706a@group.calendar.google.com`)
      — plus the subscribed **Liturgical**, **US Holidays**, and, if one
      exists, **Birthdays** calendars (resolve their IDs by name with
-     `list_calendars`). No text query; include timed and all-day
-     events; follow pagination until the window is complete — never
+     `list_calendars`). Also resolve the subscribed team calendars —
+     **New York Giants** (NFL), **New Jersey Devils** (NHL), and the
+     imported Boston College men's hockey schedule calendar (summary
+     ending "Men's Hockey Schedule - bceagles.com") — and read each for
+     games in the window. USMNT soccer has no subscribed calendar: use
+     `websearch` to check whether the United States men's national team
+     plays in the window. A game is a Calendar item; tag it `[NFL]`,
+     `[NHL]`, `[NCAA]`, or `[USMNT]` with opponent and time. No text
+     query; include timed and all-day events; follow pagination until
+     the window is complete — never
      guess past a truncated page. Split events into all-day and timed,
      group by day (a multi-day event is listed on each day it covers,
      marked "continues" after the first), sort all-day first, then by
@@ -144,8 +152,11 @@ other event).
       and Sunday, holidays, and Holy Days of Obligation.
    2. **Calendar** — Monday to Sunday, all-day items first, then timed
       items with 24-hour time, title, location if set, and the
-      calendar name when it is Family or Work. Birthdays and
-      anniversaries appear on their day, prefixed "Birthday:" or
+      calendar name when it is Family or Work. Followed-team games
+      (New York Giants, New Jersey Devils, Boston College men's
+      hockey, USMNT) appear on their day, tagged `[NFL]`, `[NHL]`,
+      `[NCAA]`, or `[USMNT]` with opponent and 24-hour time. Birthdays
+      and anniversaries appear on their day, prefixed "Birthday:" or
       "Anniversary:". Empty days collapse into one line ("Tue, Thu:
       nothing scheduled").
    3. **Tasks** — Overdue, then Due this week by day. Nesting is

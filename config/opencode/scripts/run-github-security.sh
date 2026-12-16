@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # GitHub Security Issues weekly runner — invokes the github-security-issues
 # skill headlessly. Lives in this repo; the OpenCode automation references it
-# through ~/.dotfiles_path. Scheduled Mondays at 06:00, 08:00, and 10:00
+# through ~/.dotfiles_path. Scheduled Mondays at 05:00, 06:00, and 07:00
 # America/New_York; the skill's run-state guard makes later fires fast no-ops
 # after a successful run.
 set -euo pipefail
