@@ -19,8 +19,8 @@ and how a scheduled skill runs.
   tracking issue per alert (documented below).
 - **`cyber-security-brief`** — weekday morning email brief for an
   application security engineer: CVEs, FinTech incidents, product security
-  trends, and financial-services regulatory items from the past 24 hours
-  (documented below).
+  trends, and financial-services regulatory items from the window since
+  the previous brief (documented below).
 - **`weekly-market-wrap`** — Friday evening market wrap email: weekly
   performance for indexes, commodities, rates, and Bitcoin, plus key
   themes and next week's calendar (documented below).
@@ -77,15 +77,18 @@ recommended version becomes installable). Related Dependabot alerts for the
 same package share one issue. Secrets are never quoted in issues — alert
 links only — labels come only from labels that already exist in each repo,
 and the routine never closes issues, opens PRs, or dismisses alerts; it
-files and maintains issues only.
+files and maintains issues only. Each Monday it also comments on any open
+tracking issue whose referenced alerts are now all fixed or dismissed,
+saying the alerts are resolved; closing those issues stays with Garret.
 
 ## Cyber Security Morning Brief
 
 `skills/cyber-security-brief/` replaces the former Cyber Security Morning
-Brief Grok automation. Each weekday run researches the past 24 hours with
-`websearch` (critical/high-severity CVEs and active exploitation, FinTech
-breaches and regulatory actions, application and product security trends,
-and banking-regulator / PCI SSC / data-protection guidance), then sends
+Brief Grok automation. Each weekday run researches the window since the
+previous brief with `websearch` (critical/high-severity CVEs and active
+exploitation, FinTech breaches and regulatory actions, application and
+product security trends, and banking-regulator / PCI SSC /
+data-protection guidance), then sends
 exactly one email from the connected Gmail account to
 `garret.patten@ncino.com` via the Gmail MCP server's `send_message` tool —
 a plain-text `body` with short lines plus an `htmlBody` of email-safe HTML
@@ -143,7 +146,8 @@ subject `Morning Brief — <Weekday>, <Month Day>`:
 - **Financial markets** limited to today-relevant items,
   **Tech/US/World News** one-liners from the last 24 hours, and
   **Top Sales** read from the Sale Watch State note (read-only, ~30%+
-  off, top three by discount).
+  off, top three by discount; a note whose Updated footer is not
+  today gets a "Sales list not updated today." line).
 
 The email sections follow that order, led by a Today line (date, feast
 or observance, holiday).
@@ -175,14 +179,18 @@ connector is gone; NCNO quotes come from stockanalysis.com and Yahoo
 Finance), opens every source page to verify its publish date before
 including an item, and skips anything already listed in the no-repeat
 log `$HOME/Notes/Computers/AI/Agents/Personal Reporter/reported.md`,
-which it appends to and trims to ~30 days. It never posts, replies,
-trades, or contacts anyone, and never touches restaurant reservations.
+which it appends to and trims to ~30 days — HELD entries (considered,
+not sent) before the send, REPORTED entries only after the email
+actually goes out, so a failed send leaves the retry free to rebuild
+the same digest. It never posts, replies, trades, or contacts anyone,
+and never touches restaurant reservations.
 
 Delivery is exactly one email from the connected Gmail account to
 `garret.patten@proton.me` (plain text plus email-safe HTML, subject
 `Personal Reporter — <Weekday>, <Month Day>`, casual, short, no emoji,
 no exclamation points, bullets grouped Sports / Local / Schools /
-BC Sports / nCino with empty groups omitted). A day with nothing new
+BC Sports / nCino with empty groups omitted, each bullet linking its
+source with text rather than a bare URL). A day with nothing new
 and notable sends nothing at all.
 
 It is read-only everywhere except the no-repeat log and its state file:
@@ -260,12 +268,22 @@ start opencode.service`). An inactive unit with no daemon is critical
   `/run/reboot-required` age (a file from today's window is expected;
   only over 36 hours means the next window did not reboot), failed
   systemd units, the `reboot-window`, `server-maintenance`,
-  `apt-daily-upgrade`, `projects-sync`, and `files-sync` timers (a timer
-  that has
+  `apt-daily-upgrade`, `server-update`, `projects-sync`, `files-sync`,
+  and `automation-health-backstop` timers (a timer that has
   never fired is flagged only when it also has no scheduled next
   trigger — a newly provisioned timer with a future first fire is
-  healthy), Docker containers
-  that should be running, and Tailscale (the only way into the box).
+  healthy), the `server-update.service` last run result, Docker
+  containers that should be running, and Tailscale (the only way into
+  the box).
+- **Obsidian Sync** — the `obsidian-sync.service` user service (Obsidian
+  Headless `ob sync --continuous`, provisioned by ubuntu-setup-scripts)
+  must be enabled and active, its journal must be free of recent sync
+  errors (logged out or encryption password failures, or disconnects
+  with no successful sync after the last one — routine reconnects that
+  recover stay quiet), and the vault at `~/Notes` must hold no
+  `conflicted copy` files — a stopped sync quietly serves Morning
+  Brief a stale sales list, strands edits from other devices, and
+  maroons the Personal Reporter's no-repeat log.
 - **Backups** — backup-manager's `logs/backups-last-run.json`
   (`outcome` or any step `FAILED` is critical; `lastSuccessAt` older
   than 8 days warns, 15 days is critical) and
@@ -324,7 +342,10 @@ times, plain-text plus email-safe HTML).
 
 - **Calendar**: the full Monday-to-Sunday window from the Personal,
   Family, and Work calendars plus the subscribed Liturgical, US
-  Holidays, and (if present) Birthdays calendars — all-day items
+  Holidays, and (if present) Birthdays calendars, and games from the
+  subscribed team calendars (New York Giants, New Jersey Devils,
+  Boston College men's hockey; USMNT via websearch), each tagged
+  `[NFL]`, `[NHL]`, `[NCAA]`, or `[USMNT]` — all-day items
   first, then timed items, multi-day events marked "continues",
   birthdays and anniversaries on their day. Google Tasks items found
   in calendar results are excluded (tasks belong only in Tasks).
@@ -372,15 +393,16 @@ opencode run --auto --model opencode-go/glm-5.3-flash \
 
 - Sale Watch runs every morning: first run at 5:00 AM ET, retry at 7:00
   AM ET.
-- GitHub Security Issues runs on Mondays at 6:00 AM, 8:00 AM, and 10:00
+- GitHub Security Issues runs on Mondays at 5:00 AM, 6:00 AM, and 7:00
   AM ET; the later two fires are retries in case the main run didn't
-  finish.
+  finish, and the main run is done before Coder's 8 AM Daily Fixes.
 - GitHub Standards Audit runs the 1st of every month at 6:00 AM ET,
   retry at 8:00 AM ET; the skill's run-state guard keeps the retry from
   doing the audit twice. Instead of printing a findings report, it
   files one `YYYY-MM-DD Standards Audit` issue in each repository with
-  findings and closes that repo's previous open audit issue; fully
-  compliant repos get no issue.
+  findings and closes every repository's previous open audit issue —
+  in a now-compliant repo with no new findings, the closing comment
+  says the repo is compliant as of the audit date.
 - Automation Health runs daily at 11:00 AM ET, retry at 1:00 PM ET;
   silent unless something is wrong (the state guard keeps the retry
   from sending a second email). On Sundays it sends the weekly
@@ -394,9 +416,11 @@ false` in its config turns it off).
   email.
 - Weekly Market Wrap runs Fridays at 7:30 PM ET, retry at 9:30 PM ET;
   the completion guard keeps the retry from sending a second email.
-- Morning Brief runs daily at 8:00 AM ET (the main run), with 9:00 and
-  10:00 AM ET retries; the state guard keeps a later fire from sending
-  a second brief.
+- Morning Brief runs daily at 6:00 AM ET (the main run), with an 8:00
+  AM ET retry; the state guard keeps a later fire from sending a second
+  brief. If Calendar or Tasks fails with an auth error on the 6 AM run
+  it holds the send, so the 8 AM retry can still deliver a complete
+  brief by 8.
 - Personal Reporter runs daily at 7:00 PM ET, retry at 9:00 PM ET; the
   completion guard keeps the retry from re-running a finished day, and
   a nothing-new day sends no email at all.
@@ -455,8 +479,8 @@ no-ops once the 7:30 PM run sent the wrap.
 Morning Brief writes
 `$HOME/.local/state/morning-brief/run-state.json` holding
 `{"date": "<YYYY-MM-DD>", "status": "sent"}` (ET), written only after
-the send succeeded; the 9:00 and 10:00 AM retries no-op once the 8:00
-AM run sent the brief. This replaces the Grok automations'
+the send succeeded; the 8:00 AM retry no-ops once the 6:00 AM run sent
+the brief. This replaces the Grok automations'
 `/home/box/agent-data/morning-brief/run-state.json` and the
 `google-tasks/tasks.py` helper — the Tasks MCP server reads the lists
 directly now.

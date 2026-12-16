@@ -19,7 +19,8 @@
 # Overrides for tests: AUTOMATION_HEALTH_STATE_ROOT (state directory),
 # AUTOMATION_HEALTH_NOW ("YYYY-MM-DD HH:MM[:SS]"),
 # AUTOMATION_HEALTH_BACKUP_DIR (backup-manager checkout),
-# AUTOMATION_HEALTH_FILES_SYNC_STATE (files-sync state directory).
+# AUTOMATION_HEALTH_FILES_SYNC_STATE (files-sync state directory),
+# AUTOMATION_HEALTH_NOTES_DIR (Obsidian vault root, default ~/Notes).
 set -u -o pipefail
 
 ET_TZ="America/New_York"
@@ -265,8 +266,12 @@ expected_day_for() { # cron -> date
   for ((i = 0; i <= 40; i++)); do
     d="$(et -d "$TODAY -$i days" '+%F')"
     t="$(cron_last_fire_on_day "$cron" "$d")" || continue
-    fire_epoch="$(et -d "$d $t +$GRACE_MINUTES minutes" +%s)"
-    if ((fire_epoch <= NOW_EPOCH)); then
+    # The grace is added in bash arithmetic, not inside the date string:
+    # some date builds reject "YYYY-MM-DD HH:MM +30 minutes" outright,
+    # which silently turned the grace off and judged evening jobs
+    # against a day whose fires had not happened yet.
+    fire_epoch="$(et -d "$d $t" +%s)"
+    if ((fire_epoch + GRACE_MINUTES * 60 <= NOW_EPOCH)); then
       printf '%s\n' "$d"
       return
     fi
@@ -281,8 +286,8 @@ previous_expected_day_for() { # cron -> date
   for ((i = 1; i <= 40; i++)); do
     d="$(et -d "$TODAY -$i days" '+%F')"
     t="$(cron_last_fire_on_day "$cron" "$d")" || continue
-    fire_epoch="$(et -d "$d $t +$GRACE_MINUTES minutes" +%s)"
-    if ((fire_epoch <= NOW_EPOCH)); then
+    fire_epoch="$(et -d "$d $t" +%s)"
+    if ((fire_epoch + GRACE_MINUTES * 60 <= NOW_EPOCH)); then
       printf '%s\n' "$d"
       return
     fi
@@ -430,6 +435,14 @@ check_automation() { # name cron tz runner
       shape="date-status"
       st_date="$(jq -r '.date' <<<"$state_json")"
       st_status="started"
+    elif jq -e 'has("lastScheduledRun") and
+      (.status == "completed" or .status == "started" or .status == "failed")' \
+      <<<"$state_json" >/dev/null; then
+      # Personal Reporter: lastScheduledRun is the judged day and its
+      # status carries the verdict, including an outright failed day.
+      shape="last-scheduled-run"
+      st_date="$(jq -r '.lastScheduledRun' <<<"$state_json")"
+      st_status="$(jq -r '.status' <<<"$state_json")"
     fi
     st_lasterror="$(jq -r '.lastError // ""' <<<"$state_json")"
   else
@@ -477,6 +490,12 @@ check_automation() { # name cron tz runner
       elif [[ "$st_status" == "started" ]]; then
         verdict="unfinished"
         detail="state shows the day as started but never finished"
+        [[ -n "$st_lasterror" ]] && detail+="; lastError: $st_lasterror"
+      elif [[ "$st_status" == "failed" ]]; then
+        # Personal Reporter records an outright failed day; the retry
+        # either fixed a later day or nothing ran since.
+        verdict="failed"
+        detail="state shows the day's final attempt failed"
         [[ -n "$st_lasterror" ]] && detail+="; lastError: $st_lasterror"
       elif [[ -n "$st_lasterror" ]]; then
         verdict="failed"
@@ -1030,7 +1049,7 @@ check_reboot_required() {
 
 check_timers() {
   local t active last next scope
-  for t in reboot-window.timer server-maintenance.timer apt-daily-upgrade.timer; do
+  for t in reboot-window.timer server-maintenance.timer apt-daily-upgrade.timer server-update.timer; do
     scope=""
     active="$(systemctl is-active "$t" 2>/dev/null)" || true
     last="$(systemctl show "$t" -p LastTriggerUSec --value 2>/dev/null)" || last=""
@@ -1078,6 +1097,62 @@ check_timers() {
       "The weekly Files Sync timer is missing or inactive; Proton Drive uploads stop reaching the T7 Shield SSD." \
       "systemctl --user status $t; re-run the server extras provisioning"
   fi
+  # System service: the daily full system upgrade (server-update.timer,
+  # 7:30 PM ET). The loop above covers the timer's schedule; here the
+  # enablement and the last run's result are the real signal — a failed
+  # upgrade leaves security updates pending for the guarded reboot
+  # window, and an unenabled timer does not survive a reboot.
+  local upd_active upd_enabled upd_result
+  upd_active="$(systemctl is-active server-update.timer 2>/dev/null)" || true
+  upd_enabled="$(systemctl is-enabled server-update.timer 2>/dev/null)" || true
+  upd_result="$(systemctl show server-update.service -p Result --value 2>/dev/null)" ||
+    upd_result=""
+  if [[ "$upd_active" == "active" && "$upd_enabled" != "enabled" ]]; then
+    add_finding "timer:server-update.timer:disabled" warning \
+      "server-update.timer is active but not enabled" \
+      "The daily upgrade timer would not come back after a reboot." \
+      "sudo systemctl enable server-update.timer"
+  fi
+  case "$upd_result" in
+    "" | success | no) ;; # no = never fired yet; the timer checks cover that
+    *)
+      add_finding "server-update:failed" warning \
+        "server-update.service last result is $upd_result" \
+        "The last daily upgrade run did not succeed; pending packages pile up and can block the guarded reboot window." \
+        "systemctl status server-update.service; journalctl -u server-update.service -n 50"
+      ;;
+  esac
+  # User timer: the Automation Health backstop is the only alarm path
+  # outside opencode.service — a dead daemon is unreported without it.
+  t="automation-health-backstop.timer"
+  active="$(systemctl --user is-active "$t" 2>/dev/null)" || true
+  next="$(systemctl --user show "$t" -p NextElapseUSecRealtime --value 2>/dev/null)" ||
+    next=""
+  local bs_result
+  bs_result="$(systemctl --user show automation-health-backstop.service -p Result --value \
+    2>/dev/null)" || bs_result=""
+  jq -cn --arg n "$t" --arg a "${active:-unknown}" \
+    '{name: $n, scope: "user", active: $a, lastTrigger: ""}' >>"$TIMERS_DATA"
+  if [[ "$active" != "active" ]]; then
+    add_finding "timer:$t:inactive" warning \
+      "Timer $t is ${active:-missing}" \
+      "The backstop is the only thing that can report a dead OpenCode service; without it a dead daemon goes unnoticed until the next reboot." \
+      "systemctl --user status $t; re-run config/opencode/scripts/provision-automation-backstop.sh"
+  elif [[ -z "$next" || "$next" == "n/a" ]]; then
+    add_finding "timer:$t:no-next" warning \
+      "Timer $t is active but shows no next trigger" \
+      "The backstop timer has no scheduled next fire; it may be wedged." \
+      "systemctl --user list-timers; re-run config/opencode/scripts/provision-automation-backstop.sh"
+  fi
+  case "$bs_result" in
+    "" | success | no) ;;
+    *)
+      add_finding "backstop:failed-result" warning \
+        "automation-health-backstop.service last result is $bs_result" \
+        "The last backstop fire did not finish cleanly; a dead daemon may already be unreported." \
+        "systemctl --user status automation-health-backstop.service; tail ~/.local/state/automation-health/backstop.log"
+      ;;
+  esac
   # projects-sync.log is written by every timer run; dotfiles-sync.log is
   # only written when the dotfiles convergence job actually runs, so it
   # legitimately goes quiet when that job is skipped.
@@ -1329,6 +1404,81 @@ check_files_sync() {
 }
 
 # ---------------------------------------------------------------------------
+# Obsidian Sync
+# ---------------------------------------------------------------------------
+
+# Obsidian Headless keeps ~/Notes in sync with Obsidian Sync through the
+# obsidian-sync.service user service (ubuntu-setup-scripts issue #118).
+# Sale Watch writes the sales list Morning Brief shows, edits from other
+# devices reach the server through it, and the Personal Reporter's
+# no-repeat log syncs back the same way — a stopped or failing sync
+# quietly serves stale data everywhere. Conflict files ("conflicted
+# copy") mean two devices wrote the same note and one copy needs
+# resolving by hand.
+check_obsidian_sync() {
+  local notes_dir="${AUTOMATION_HEALTH_NOTES_DIR:-$HOME/Notes}"
+  local state enabled jout auth_errs last_disc sample conflicts n=0 paths="" f
+  state="$(systemctl --user is-active obsidian-sync.service 2>/dev/null)" || true
+  enabled="$(systemctl --user is-enabled obsidian-sync.service 2>/dev/null)" || true
+  jq -cn --arg n "obsidian-sync.service" --arg a "${state:-unknown}" \
+    '{name: $n, scope: "user", active: $a, lastTrigger: ""}' >>"$TIMERS_DATA"
+  if [[ "$state" != "active" ]]; then
+    add_finding "obsidian-sync:inactive" warning \
+      "obsidian-sync.service is ${state:-missing}" \
+      "The Obsidian Sync service is not running: Sale Watch State goes stale for Morning Brief, edits from other devices stop reaching the server, and the Personal Reporter log stops syncing back." \
+      "systemctl --user status obsidian-sync.service; journalctl --user -u obsidian-sync.service -n 50"
+  elif [[ "$enabled" != enabled* ]]; then
+    add_finding "obsidian-sync:disabled" warning \
+      "obsidian-sync.service is running but not enabled" \
+      "The sync service would not come back after a reboot." \
+      "systemctl --user enable obsidian-sync.service; systemctl --user status obsidian-sync.service"
+  fi
+  # The journal is the only place sync auth failures show up: a service
+  # can look active while logged out or failing its encryption password.
+  # A lone "Disconnected" line is routine reconnect noise — the healthy
+  # journal logs one every few hours between "Fully synced" lines — so
+  # disconnects only count when no successful sync line follows the
+  # last one, which is the real not-staying-current signal.
+  jout="$(journalctl --user -u obsidian-sync.service --since "24 hours ago" \
+    --no-pager 2>/dev/null)" || jout=""
+  if [[ -n "$jout" ]]; then
+    auth_errs="$(grep -icE "logged[- ]out|encryption password" <<<"$jout" || true)"
+    if [[ -n "$auth_errs" && "$auth_errs" -gt 0 ]]; then
+      sample="$(grep -iE "logged[- ]out|encryption password" <<<"$jout" | tail -1 || true)"
+      add_finding "obsidian-sync:journal" warning \
+        "obsidian-sync.service logged sync errors in the last 24 hours" \
+        "Latest: $sample" \
+        "systemctl --user status obsidian-sync.service; journalctl --user -u obsidian-sync.service -n 50"
+    else
+      last_disc="$(grep -in "disconnect" <<<"$jout" | tail -1 || true)"
+      if [[ -n "$last_disc" ]]; then
+        if ! tail -n +"${last_disc%%:*}" <<<"$jout" | grep -qi "fully synced"; then
+          sample="${last_disc#*:}"
+          add_finding "obsidian-sync:journal" warning \
+            "obsidian-sync.service has not completed a sync since its last disconnect" \
+            "Repeated disconnects with no successful sync after the last one; the vault is not staying current. Latest: $sample" \
+            "journalctl --user -u obsidian-sync.service -n 50"
+        fi
+      fi
+    fi
+  fi
+  if [[ -d "$notes_dir" ]]; then
+    while IFS= read -r -d '' f; do
+      n=$((n + 1))
+      ((n <= 5)) && paths+="$f "
+    done < <(find "$notes_dir" -iname '*conflicted copy*' -print0 2>/dev/null)
+    sysfact obsidianConflicts "$n"
+    if ((n > 0)); then
+      add_finding "obsidian-sync:conflicts" warning \
+        "$n Obsidian conflict file(s) under $notes_dir" \
+        "Two devices wrote the same note and the vault keeps both copies until one side is resolved by hand. First: ${paths% }" \
+        "Resolve or delete the losing copies under $notes_dir, then let sync settle."
+    fi
+  fi
+  return 0
+}
+
+# ---------------------------------------------------------------------------
 # Guard / state
 # ---------------------------------------------------------------------------
 
@@ -1528,6 +1678,7 @@ cmd_check() {
   run_check security-updates check_security_updates
   run_check reboot-required check_reboot_required
   run_check timers check_timers
+  run_check obsidian-sync check_obsidian_sync
   run_check docker check_docker
   run_check tailscale check_tailscale
   run_check backups check_backups

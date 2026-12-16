@@ -78,29 +78,31 @@ counts, and the sources.
    reason (see step 10) so later runs stop re-triaging it.
 
 9. **Build the digest.** Casual, short, plain text, no emoji, no
-   exclamation points. Short bullets with Markdown links (one or two
-   lines each), grouped under Sports, Local, Schools, BC Sports, and
-   nCino, in that order; leave out any group with nothing new. Keep the
-   whole email under 450 words. If nothing new and notable turned up
-   anywhere, build nothing — skip straight to step 11's completion
-   write with no send.
+   exclamation points. Short bullets, one or two lines each, every
+   bullet linking its source with text rather than a bare URL — for
+   example `[NHL.com](url)` in the plain-text body and
+   `<a href="url">NHL.com</a>` in the HTML body — grouped under Sports,
+   Local, Schools, BC Sports, and nCino, in that order; leave out any
+   group with nothing new. Keep the whole email under 450 words. If
+   nothing new and notable turned up anywhere, build nothing — skip
+   straight to step 12's completion write with no send.
 
-10. **Update the no-repeat log.** In
+10. **Log held items.** In
     `$HOME/Notes/Computers/AI/Agents/Personal Reporter/reported.md`,
-    append each item under "## New entries (Personal Reporter)" as one
-    line, using `TODAY`:
+    append each item you considered but deliberately did not send under
+    "## New entries (Personal Reporter)" as one line, using `TODAY`:
 
     ```text
-    YYYY-MM-DD | area | REPORTED | headline | url
+    YYYY-MM-DD | area | HELD | reason folded into the headline | url
     ```
 
-    `area` is one of Sports, Local, Schools, BC Sports, nCino. Items
-    considered and deliberately not sent are logged the same way with
-    status `HELD` and the reason folded into the headline. Then trim
-    entries older than about 30 days (from any section), keeping the
-    section headers and intro lines. Never post, reply, trade, or
-    contact anyone; never check on, ask about, offer, or book restaurant
-    reservations.
+    `area` is one of Sports, Local, Schools, BC Sports, nCino. Do not
+    write REPORTED lines yet — they are appended in step 12, only after
+    the send succeeds, so a failed send leaves the retry free to rebuild
+    the same digest. Then trim entries older than about 30 days (from
+    any section), keeping the section headers and intro lines. Never
+    post, reply, trade, or contact anyone; never check on, ask about,
+    offer, or book restaurant reservations.
 
 11. **Send exactly one email** with the Gmail MCP server's `send_message`
     tool (skip this step entirely when there is nothing new):
@@ -114,10 +116,21 @@ counts, and the sources.
 
     Send exactly one message; never reply, forward, or send to any other
     address. If the send fails, stop and say so in the report — do not
-    retry in a loop, and do not write the completion state in step 12.
+    retry in a loop, do not write the completion state, and leave the
+    digest items unlogged as REPORTED (step 12 does that only after a
+    successful send).
 
-12. **Mark the run complete.** Rewrite the state file, keeping every
-    other field, with:
+12. **Log reported items, then mark the run complete.** Only after the
+    send in step 11 succeeded, append each digest item to
+    `$HOME/Notes/Computers/AI/Agents/Personal Reporter/reported.md`
+    under "## New entries (Personal Reporter)" as one line, using
+    `TODAY`:
+
+    ```text
+    YYYY-MM-DD | area | REPORTED | headline | url
+    ```
+
+    Then rewrite the state file, keeping every other field, with:
 
     ```json
     {
@@ -127,22 +140,28 @@ counts, and the sources.
     }
     ```
 
-    Write this whether a digest was sent or the day confirmed as
-    nothing-new — both are complete days. If any step failed and the run
-    cannot finish, instead set `status` to `failed` (keeping
-    `lastDigestCompletedAt` unchanged), send nothing, and report the
-    failure; the scheduled 9 PM retry handles it.
+    Write the completion state whether a digest was sent (after its
+    REPORTED lines) or the day confirmed as nothing-new (no REPORTED
+    lines to add) — both are complete days. If any step failed and the
+    run cannot finish, instead set `status` to `failed` (keeping
+    `lastDigestCompletedAt` unchanged), leave the digest items unlogged,
+    send nothing, and report the failure; the scheduled 9 PM retry
+    rebuilds the same digest and handles it.
 
 13. **Report briefly.** End with a short summary: whether an email was
-    sent (or nothing was new), the subject line, items per area, entries
-    appended and trimmed from the log, and any failure. Never paste the
-    full digest into the report.
+    sent (or nothing was new), the subject line, items per area, log
+    entries appended and trimmed (HELD items before the send, REPORTED
+    items after it), and any failure. Never paste the full digest into
+    the report.
 
 ## Guardrails
 
 - Send at most one message per run, only to `garret.patten@proton.me`,
   only from the connected Gmail account, only through the Gmail MCP
   server. Nothing-new days send nothing at all.
+- REPORTED log lines are written only after a successful send. A failed
+  send leaves the digest items unlogged and the day uncompleted, so the
+  9 PM retry rebuilds and sends the same digest.
 - Edit no files other than the state file and reported.md. Never edit
   coverage.md from a run — Garret updates it himself.
 - Base every item on a page opened in this run; never invent scores,

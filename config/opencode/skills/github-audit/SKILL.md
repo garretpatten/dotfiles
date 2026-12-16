@@ -12,8 +12,9 @@ Audit every owned repository under `garretpatten` (exclude `m11s` and
 archived repositories) against the canonical standards defined in
 <https://github.com/garretpatten/github-standards>. For each repository
 with findings, file exactly one GitHub Issue **in that repository**
-titled `YYYY-MM-DD Standards Audit` and close the previous month's open
-audit issue. This skill only audits and files issues: it never fixes
+titled `YYYY-MM-DD Standards Audit`; close every repository's previous
+open audit issue, including now-compliant repositories with no new
+findings. This skill only audits and files issues: it never fixes
 anything, opens pull requests, or edits repositories.
 
 ## Source of Truth
@@ -135,11 +136,18 @@ Load and follow the markdown files in `garretpatten/github-standards` (README.md
    (`gh label list` first; never create labels). If a fitting label is
    missing, create the issue without it and mention that in the report.
 
-8. **Close the previous month's audit issue.** In each repository where
-   a new issue was filed, find any still-open issue titled `* Standards
-Audit` other than the one just created (this also sweeps up strays
-   from older months). For each one, post a short comment linking the
-   new issue, then close it. Do both through the REST API, never
+8. **Close the previous audit issues in every scanned repository.**
+   For each repository in the scan — not only those where a new issue
+   was filed — find any still-open issue titled `* Standards Audit`
+   other than one created today (this also sweeps up strays from older
+   months). In a repository where a new issue was filed, keep the
+   current behavior: post a short comment linking the new issue, then
+   close the old one. In a repository with no new findings, any
+   still-open audit issue gets a short comment saying the repository is
+   now compliant as of TODAY's audit (for example "Repository is fully
+   compliant as of the 2026-12-01 audit; no findings this month."),
+   then is closed. A repository with no open audit issue needs nothing.
+   Do both steps through the REST API, never
    `gh issue edit` or other GraphQL calls that carry deprecated
    Projects-classic fields:
 

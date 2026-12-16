@@ -41,7 +41,7 @@ yet sent" is a failed run.
    status), continue straight into the steps below in this same run.
 
 3. **Gather every section.** Read-only everywhere: never create, update,
-   or delete anything anywhere (the state file in step 8 is the only
+   or delete anything anywhere (the state file in step 6 is the only
    write). Never invent events, tasks, saints, sales, or news. If a
    source returns nothing, write "None."
    - **Calendar** (Calendar MCP server, read-only): today's events from
@@ -66,15 +66,17 @@ yet sent" is a failed run.
      anything that is a task (event type "task"/"fromTasks", a
      tasks.google.com link, or a title matching an open item from his
      Google Tasks lists). Tasks belong only in the Tasks section, never
-     in Calendar.
+     in Calendar. If the Calendar MCP fails with an auth or availability
+     error, follow the failure rules below: hold the send on the 06:00
+     fire, mark the section unavailable on the 08:00 fire.
    - **Google Tasks** (Tasks MCP server, read-only): use
      `list_task_lists` to resolve the **Tasks** and **Systems** lists and
      `list_tasks` (uncompleted) on each. Due dates are date-only (a
      UTC-midnight due date means that calendar day). Collect open tasks
      that are overdue (due before today) or due today; ignore anything
-     due later. If the MCP call fails with an auth error, write "Google
-     Tasks unavailable (needs re-authorization)" in that section and
-     mention it in the run report.
+     due later. If the MCP call fails with an auth or availability
+     error, follow the failure rules below: hold the send on the 06:00
+     fire, mark the section unavailable on the 08:00 fire.
    - **Weather** for Milton, GA 30004: today's conditions, high and
      low, precipitation chance, and any alerts (`websearch`/`webfetch`).
    - **Today's Saint**: determine whether today has a proper observance
@@ -104,8 +106,12 @@ yet sent" is a failed run.
      `$HOME/Notes/Computers/AI/Agents/Sale Watch/Sale Watch State.md` as
      a plain file — read-only; never edit it, never use the Obsidian
      app, and do not search the web for sales. A separate automation
-     keeps that list current. Drop any sale whose stated end date is
-     before today. Rank the rest by their biggest advertised discount
+     keeps that list current. Check the note's italic
+     `_Updated <Month> <day>, <year> (ET)._` footer: if it is missing or
+     its date is not TODAY, flag the list as stale for the email (the
+     sales still show, with the filtering below). Drop any sale whose
+     stated end date is before today. Rank the rest by their biggest
+     advertised discount
      (the highest "up to" or flat percent off for that sale). Keep only
      big sales, meaning about 30% off or more; leave out smaller ones
      such as 10–25% off sitewide or a percent off books. Take at most
@@ -176,11 +182,13 @@ yet sent" is a failed run.
    8. **US News**
    9. **World News**
    10. **Top Sales** — one to three bullets, largest sale first, then
-       second and third largest. Each bullet is one short line: store,
-       the discount and what it covers, any code, the end date if
-       listed, and the shop link (an `<a href>` in HTML, the bare URL in
-       plain text). If no sale qualifies, replace the list with the
-       single line "No big sales right now."
+       second and third largest. When the list was flagged stale in
+       step 3, the section opens with the single line "Sales list not
+       updated today." before the bullets. Each bullet is one short
+       line: store, the discount and what it covers, any code, the end
+       date if listed, and the shop link (an `<a href>` in HTML, the
+       bare URL in plain text). If no sale qualifies, replace the list
+       with the single line "No big sales right now."
 
    Do not include anything about tomorrow (no tomorrow events or tasks).
    Do not send a separate Today's Saint email.
@@ -217,10 +225,26 @@ yet sent" is a failed run.
 7. **Report.** On success, the run report confirms only that one email
    was sent to `garret.patten@proton.me` and names the subject used —
    never paste the full body. Mention the run report separately if
-   Google Tasks needed re-authorization. On the last scheduled fire of
-   the day (the routine fires at 08:00, 09:00, and 10:00 ET; this is the
-   third or later attempt) that still cannot send, write one clear
-   failure message saying what failed and what is needed to fix it.
+   Calendar or Google Tasks was unavailable. On the last scheduled fire
+   of the day (the routine fires at 06:00 and 08:00 ET; this is the
+   second attempt) that still cannot send, write one clear failure
+   message saying what failed and what is needed to fix it.
+
+## Failure handling
+
+- **Calendar or Tasks fails with an auth or availability error** (a
+  re-authorization error, or the server answering nothing): judge by the
+  current ET time. Before 08:00 — the 06:00 main fire — do not send and
+  do not write the state: say so in the run report and stop, leaving the
+  08:00 retry to gather a complete brief. At 08:00 — the last fire —
+  send the brief with the affected section reading exactly "Calendar
+  unavailable (needs re-authorization)" or "Google Tasks unavailable
+  (needs re-authorization)".
+- The day is marked sent only after a brief actually goes out under
+  these rules; a withheld brief leaves the state untouched so the next
+  fire re-runs the whole job.
+- **Gmail send fails:** never loop; leave the day unmarked so the next
+  retry tries again, and say so in the report.
 
 ## Guardrails
 

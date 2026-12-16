@@ -42,7 +42,7 @@ Account: `garretpatten`, all non-archived repositories, nothing else.
    credential for issue work: open your output with a clear line naming
    what Garret needs to fix (for example "GitHub Security Issues: GH_TOKEN
    is not set; no review ran."), treat that as the run's access problem,
-   complete per step 11, and stop. The GitHub MCP connector may be used
+   complete per step 12, and stop. The GitHub MCP connector may be used
    for reads only — never create or edit issues through it; issue work
    happens with `gh` only.
 
@@ -130,30 +130,51 @@ Account: `garretpatten`, all non-archived repositories, nothing else.
    close, reopen, or retitle issues beyond what accuracy requires, and
    never close an issue.
 
-10. **Do nothing else without Garret's yes**: no closing issues, no PRs,
+10. **Flag tracking issues whose alerts are resolved** (Garret approved
+    this on Dec 16, 2026). For each open issue carrying the `security`
+    label, collect the alert links and numbers its body references and
+    re-check each alert's current state. When every referenced alert is
+    now fixed, dismissed, or otherwise no longer open — for example
+    after a fix merged without a "Fixes #N" line — add exactly one
+    comment on the issue saying the alerts are resolved as of TODAY,
+    for example: "All alerts tracked in this issue are fixed or
+    dismissed as of 2026-12-16; closing is left to Garret." Post the
+    comment through the REST API:
+
+    ```sh
+    gh api repos/garretpatten/$repo/issues/<n>/comments -X POST --input /tmp/opencode/security-resolved.json
+    ```
+
+    An issue with any still-open referenced alert stays untouched, and
+    never close, reopen, or retitle the issue in this step — closing is
+    Garret's call.
+
+11. **Do nothing else without Garret's yes**: no closing issues, no PRs,
     no dismissing alerts.
 
-11. **Report and complete.** When the run created or updated any issue, or
-    hit an access problem, end your output with the report: each new
-    issue with its link, labels, and earliest fix date, and each updated
-    issue with its link and what changed, grouped by repo, plus any
+12. **Report and complete.** When the run created, updated, or commented
+    on any issue, or hit an access problem, end your output with the
+    report: each new issue with its link, labels, and earliest fix date,
+    each updated issue with its link and what changed, and each
+    resolved-alerts comment with its link, grouped by repo, plus any
     access problems. (The scheduled runner captures this output in
     `~/.local/state/github-security/run.log`.) Only after writing that
     report, write `status` = `completed` to the state file from step 2. A
     token/access problem that you fully reported still counts as
-    completed. If nothing was created or updated and there was no access
-    problem, write no report at all (no all-clear line) and just write
-    `status` = `completed`.
+    completed. If nothing was created, updated, or commented on and
+    there was no access problem, write no report at all (no all-clear
+    line) and just write `status` = `completed`.
 
-12. **If the run can't finish** (an error, timeout, or the report couldn't
+13. **If the run can't finish** (an error, timeout, or the report couldn't
     be built), record the failure in `lastError` and leave `status` =
     `started` so the next fire retries; write no failure report unless
     this is the last retry. This routine fires three times each Monday
-    (about 06:00, 08:00, and 10:00 ET); if `attempts` is 3 or more and it
-    still can't finish, write one clear failure message saying what
-    failed and what's needed to fix it, then set `status` = `completed`
-    with `lastError` kept so nothing else fires today. Never write a
-    report about a retry that succeeded beyond the normal report.
+    (about 05:00, 06:00, and 07:00 ET); if `attempts` is 3 or more and
+    it still can't finish, write one clear failure message saying what
+    failed and what's needed to fix it, then set `status` =
+    `completed` with `lastError` kept so nothing else fires today. Never
+    write a report about a retry that succeeded beyond the normal
+    report.
 
 ## Guardrails
 
@@ -163,7 +184,7 @@ Account: `garretpatten`, all non-archived repositories, nothing else.
   link only.
 - Only labels that already exist in the repo; never create labels.
 - Never close, reopen, or retitle an issue beyond step 9's accuracy
-  updates, and never close an issue. No pull requests. Never dismiss an
-  alert.
+  updates, and never close an issue — including the ones step 10 flags
+  as resolved. No pull requests. Never dismiss an alert.
 - File issues only on `garretpatten` non-archived repositories.
 - Edit no file other than the state file.

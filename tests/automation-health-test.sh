@@ -83,10 +83,11 @@ FIRST="2026-12-01"
 # The spec every fixture uses (matches provision-automations.sh).
 SPEC_ENTRIES=(
   "Sale Watch scan|0 5,7 * * *|America/New_York|run-sale-watch.sh"
-  "GitHub Security Issues review|0 6,8,10 * * 1|America/New_York|run-github-security.sh"
+  "GitHub Security Issues review|0 5,6,7 * * 1|America/New_York|run-github-security.sh"
   "Cyber Security Morning Brief|30 7,9 * * 1-5|America/New_York|run-cyber-security-brief.sh"
   "Weekly Market Wrap|30 19,21 * * 5|America/New_York|run-weekly-market-wrap.sh"
-  "Morning Brief|0 8,9,10 * * *|America/New_York|run-morning-brief.sh"
+  "Morning Brief|0 6,8 * * *|America/New_York|run-morning-brief.sh"
+  "Personal Reporter digest|0 19,21 * * *|America/New_York|run-personal-reporter.sh"
   "GitHub Standards Audit|0 6,8 1 * *|America/New_York|run-github-audit.sh"
   "Automation Health|0 11,13 * * *|America/New_York|run-automation-health.sh"
   "Week Ahead Preview|0 18,20 * * 0|America/New_York|run-week-ahead.sh"
@@ -128,6 +129,15 @@ make_fixture() { # name [date-for-the-sync-log-mtime]
   mkdir -p "$STATE/week-ahead"
   printf '{"date": "%s", "status": "completed"}\n' "$wa_expected" \
     >"$STATE/week-ahead/run-state.json"
+  # Personal Reporter fires in the evening (19:00/21:00); every test
+  # clock is a morning, so the grace period keeps the expected day at
+  # yesterday relative to the case's fake date — today's fires are still
+  # in the future. A completed state there keeps every fixture quiet.
+  local pr_expected
+  pr_expected="$(TZ='America/New_York' date -d "$sync_date -1 days" '+%F')"
+  mkdir -p "$STATE/personal-reporter"
+  printf '{"lastScheduledRun": "%s", "status": "completed"}\n' "$pr_expected" \
+    >"$STATE/personal-reporter/run-state.json"
   # A fresh sync log so the stale-log check has nothing to say; its mtime is
   # set relative to the case's fake clock, not the real one.
   mkdir -p "$STATE/projects-sync"
@@ -160,6 +170,14 @@ make_stubs() {
   local maint_next="${STUB_MAINT_NEXT-Sun 2026-12-13 05:00:00 EST}"
   local daemon_pid="${STUB_DAEMON_PID-4242}"
   local files_sync_timer="${STUB_FILES_SYNC_TIMER-active}"
+  local upd_timer_state="${STUB_SERVER_UPDATE_STATE-active}"
+  local upd_enabled="${STUB_SERVER_UPDATE_ENABLED-enabled}"
+  local upd_result="${STUB_SERVER_UPDATE_RESULT-success}"
+  local obs_state="${STUB_OBSIDIAN_SYNC_STATE-active}"
+  local obs_enabled="${STUB_OBSIDIAN_SYNC_ENABLED-enabled}"
+  local backstop_state="${STUB_BACKSTOP_STATE-active}"
+  local backstop_next="${STUB_BACKSTOP_NEXT-Tue 2026-12-15 14:05:00 EST}"
+  local backstop_result="${STUB_BACKSTOP_RESULT-success}"
   cat >"$bin/opencode" <<'EOF'
 #!/usr/bin/env bash
 case "$1 $2" in
@@ -210,7 +228,15 @@ case "\$*" in
   *"show server-maintenance.timer -p NextElapseUSecRealtime"*) echo "$maint_next" ;;
   *"show apt-daily-upgrade.timer -p LastTriggerUSec"*) echo "Mon 2026-12-07 06:00:00 EST" ;;
   *"show apt-daily-upgrade.timer -p NextElapseUSecRealtime"*) echo "Wed 2026-12-09 06:00:00 EST" ;;
+  *"is-active server-update.timer"*) echo "$upd_timer_state" ;;
+  *"is-enabled server-update.timer"*) echo "$upd_enabled" ;;
+  *"show server-update.service -p Result"*) echo "$upd_result" ;;
   *"is-active files-sync.timer"*) echo "$files_sync_timer" ;;
+  *"--user is-active obsidian-sync.service"*) echo "$obs_state" ;;
+  *"--user is-enabled obsidian-sync.service"*) echo "$obs_enabled" ;;
+  *"--user is-active automation-health-backstop.timer"*) echo "$backstop_state" ;;
+  *"--user show automation-health-backstop.timer -p NextElapseUSecRealtime"*) echo "$backstop_next" ;;
+  *"--user show automation-health-backstop.service -p Result"*) echo "$backstop_result" ;;
   *"--failed"*) echo "" ;;
   *) echo active ;;
 esac
@@ -222,7 +248,17 @@ exit 1
 EOF
   cat >"$bin/journalctl" <<'EOF'
 #!/usr/bin/env bash
-echo "kernel boot line"
+case "$*" in
+  *"-u obsidian-sync.service"*)
+    # STUB_OBSIDIAN_JOURNAL_FILE (read at run time) carries the fake
+    # sync journal for the obsidian-sync error cases; empty = healthy.
+    if [[ -n "${STUB_OBSIDIAN_JOURNAL_FILE:-}" &&
+      -f "$STUB_OBSIDIAN_JOURNAL_FILE" ]]; then
+      cat "$STUB_OBSIDIAN_JOURNAL_FILE"
+    fi
+    ;;
+  *) echo "kernel boot line" ;;
+esac
 EOF
   cat >"$bin/tailscale" <<'EOF'
 #!/usr/bin/env bash
@@ -273,10 +309,12 @@ run_check() { # fixture-dir (informational) -> sets OUT, RC
     export AUTOMATION_HEALTH_PROC_DIR="$FIXTURE/proc"
     export AUTOMATION_HEALTH_BACKUP_DIR="$HOME_DIR/Projects/backup-manager"
     export AUTOMATION_HEALTH_FILES_SYNC_STATE="$STATE/files-sync"
+    export AUTOMATION_HEALTH_NOTES_DIR="$HOME_DIR/Notes"
     export AH_SPEC_FIXTURE="$FIXTURE/spec.txt"
     # Tests run the MCP retry with no wait; cases set STUB_MCP_BEHAVIOR to
     # simulate a cold service racing the `mcp list` call.
     export STUB_MCP_BEHAVIOR="${STUB_MCP_BEHAVIOR:-}"
+    export STUB_OBSIDIAN_JOURNAL_FILE="${STUB_OBSIDIAN_JOURNAL_FILE:-}"
     export MCP_RETRY_SECONDS="${MCP_RETRY_SECONDS:-0}"
     mkdir -p "$FIXTURE/run" "$FIXTURE/proc"
     printf 'MemTotal:  16000000 kB\nMemAvailable:  8000000 kB\nSwapTotal:  2000000 kB\nSwapFree:  2000000 kB\n' \
@@ -296,7 +334,7 @@ findings_raw() { # fixture -> raw findings array text
 # Seed the first-seen baseline far in the past so every automation is judged.
 seed_baseline() {
   mkdir -p "$STATE/automation-health"
-  printf '{"firstSeen": {"Sale Watch scan": "2026-11-01", "GitHub Security Issues review": "2026-11-01", "Cyber Security Morning Brief": "2026-11-01", "Weekly Market Wrap": "2026-11-01", "Morning Brief": "2026-11-01", "GitHub Standards Audit": "2026-11-01", "Automation Health": "2026-11-01", "Week Ahead Preview": "2026-11-01"}, "open": {}, "resolved": []}\n' \
+  printf '{"firstSeen": {"Sale Watch scan": "2026-11-01", "GitHub Security Issues review": "2026-11-01", "Cyber Security Morning Brief": "2026-11-01", "Weekly Market Wrap": "2026-11-01", "Morning Brief": "2026-11-01", "Personal Reporter digest": "2026-11-01", "GitHub Standards Audit": "2026-11-01", "Automation Health": "2026-11-01", "Week Ahead Preview": "2026-11-01"}, "open": {}, "resolved": []}\n' \
     >"$STATE/automation-health/alerts.json"
 }
 
@@ -809,6 +847,187 @@ assert_finding "a garbage table reads each server as down" \
   "mcp:gmail:down" "$OUT"
 assert_contains "the raw output is saved for investigation" "service is booting" \
   "$(cat "$STATE/automation-health/mcp-raw.txt" 2>/dev/null)"
+# Case 27's STUB_MCP_BEHAVIOR is a plain assignment, so it would leak
+# into every later case's run_check; clear it.
+unset STUB_MCP_BEHAVIOR
+
+# 28. Personal Reporter: a completed lastScheduledRun state for the
+#     expected day is healthy, and the grace period keeps the evening
+#     job judged on yesterday at a morning clock — today's 19:00/21:00
+#     fires are still in the future, so they must not count as due.
+make_fixture pr-healthy "$SATURDAY"
+make_stubs "$FIXTURE/bin"
+seed_baseline
+fs_seed_healthy
+AH_NOW="$SATURDAY 11:00"
+run_check pr-healthy
+assert_exit "Personal Reporter completed for the expected day is healthy" 0 "$RC"
+assert_absent_finding "an evening job is judged on yesterday at a morning clock" \
+  "automation:personal-reporter-digest" "$OUT"
+
+# 29. Personal Reporter: a failed day (status failed) is a failure, not ok.
+make_fixture pr-failed "$SATURDAY"
+make_stubs "$FIXTURE/bin"
+seed_baseline
+fs_seed_healthy
+write_state personal-reporter "{\"lastScheduledRun\": \"$FRIDAY\", \"status\": \"failed\"}"
+AH_NOW="$SATURDAY 11:00"
+run_check pr-failed
+assert_finding "a failed Personal Reporter day is reported with its day" \
+  "automation:personal-reporter-digest:$FRIDAY" "$OUT"
+
+# 30. Personal Reporter: started but never finished is a failure.
+make_fixture pr-unfinished "$SATURDAY"
+make_stubs "$FIXTURE/bin"
+seed_baseline
+fs_seed_healthy
+write_state personal-reporter "{\"lastScheduledRun\": \"$FRIDAY\", \"status\": \"started\"}"
+AH_NOW="$SATURDAY 11:00"
+run_check pr-unfinished
+assert_finding "an unfinished Personal Reporter day is reported" \
+  "automation:personal-reporter-digest:$FRIDAY" "$OUT"
+
+# 31. Personal Reporter: a lastScheduledRun older than the expected day
+#     means the digest never ran for the expected day.
+make_fixture pr-missed "$SATURDAY"
+make_stubs "$FIXTURE/bin"
+seed_baseline
+fs_seed_healthy
+write_state personal-reporter "{\"lastScheduledRun\": \"2026-12-10\", \"status\": \"completed\"}"
+AH_NOW="$SATURDAY 11:00"
+run_check pr-missed
+assert_finding "a stale Personal Reporter day is reported as missed" \
+  "automation:personal-reporter-digest:$FRIDAY" "$OUT"
+
+# 32. Obsidian sync: a stopped service means stale vault data everywhere.
+make_fixture obs-inactive "$SATURDAY"
+STUB_OBSIDIAN_SYNC_STATE="inactive" make_stubs "$FIXTURE/bin"
+seed_baseline
+fs_seed_healthy
+AH_NOW="$SATURDAY 11:00"
+run_check obs-inactive
+assert_finding "an inactive obsidian-sync.service warns" \
+  "obsidian-sync:inactive" "$OUT"
+
+# 33. Obsidian sync: a running service that would not survive a reboot.
+make_fixture obs-disabled "$SATURDAY"
+STUB_OBSIDIAN_SYNC_ENABLED="disabled" make_stubs "$FIXTURE/bin"
+seed_baseline
+fs_seed_healthy
+AH_NOW="$SATURDAY 11:00"
+run_check obs-disabled
+assert_finding "a disabled obsidian-sync.service warns" \
+  "obsidian-sync:disabled" "$OUT"
+
+# 34. Obsidian sync: auth errors in the service journal, with the latest
+#     line quoted in the finding.
+make_fixture obs-journal "$SATURDAY"
+make_stubs "$FIXTURE/bin"
+seed_baseline
+fs_seed_healthy
+printf '%s\n' \
+  "[Sat 09:00] obsidian-sync: vault synced" \
+  "[Sat 09:42] obsidian-sync: account logged out; reconnect required" \
+  >"$FIXTURE/obs-journal.txt"
+STUB_OBSIDIAN_JOURNAL_FILE="$FIXTURE/obs-journal.txt" AH_NOW="$SATURDAY 11:00" \
+  run_check obs-journal
+assert_finding "sync journal errors warn" "obsidian-sync:journal" "$OUT"
+assert_contains "the journal finding quotes the latest error" \
+  "logged out" "$(findings_raw)"
+
+# 35. Obsidian sync: disconnects with no successful sync after the last
+#     one warn; the routine reconnects on a healthy day must stay quiet.
+make_fixture obs-disconnects "$SATURDAY"
+make_stubs "$FIXTURE/bin"
+seed_baseline
+fs_seed_healthy
+printf '%s\n' \
+  "[Sat 08:00] obsidian-sync: disconnected" \
+  "[Sat 09:00] obsidian-sync: disconnected" \
+  "[Sat 10:00] obsidian-sync: disconnected" \
+  >"$FIXTURE/obs-journal.txt"
+STUB_OBSIDIAN_JOURNAL_FILE="$FIXTURE/obs-journal.txt" AH_NOW="$SATURDAY 11:00" \
+  run_check obs-disconnects
+assert_finding "disconnects with no later sync warn" "obsidian-sync:journal" "$OUT"
+printf '%s\n' "[Sat 10:05] obsidian-sync: Fully synced" \
+  >>"$FIXTURE/obs-journal.txt"
+STUB_OBSIDIAN_JOURNAL_FILE="$FIXTURE/obs-journal.txt" AH_NOW="$SATURDAY 11:00" \
+  run_check obs-disconnects
+assert_absent_finding "a recovered reconnect is routine, not a finding" \
+  "obsidian-sync:journal" "$OUT"
+
+# 36. Obsidian sync: conflict files in the vault are reported with paths.
+make_fixture obs-conflicts "$SATURDAY"
+make_stubs "$FIXTURE/bin"
+seed_baseline
+fs_seed_healthy
+mkdir -p "$HOME_DIR/Notes/Computers/AI/Agents/Sale Watch"
+printf 'stale copy\n' \
+  >"$HOME_DIR/Notes/Computers/AI/Agents/Sale Watch/Sale Watch State (conflicted copy 2026-12-11).md"
+AH_NOW="$SATURDAY 11:00"
+run_check obs-conflicts
+assert_finding "conflicted copy files warn" "obsidian-sync:conflicts" "$OUT"
+assert_contains "the conflict finding carries the path" \
+  "conflicted copy 2026-12-11" "$(findings_raw)"
+
+# 37. server-update: a missing or inactive upgrade timer warns.
+make_fixture upd-inactive "$SATURDAY"
+STUB_SERVER_UPDATE_STATE="inactive" make_stubs "$FIXTURE/bin"
+seed_baseline
+fs_seed_healthy
+AH_NOW="$SATURDAY 11:00"
+run_check upd-inactive
+assert_finding "an inactive server-update.timer warns" \
+  "timer:server-update.timer:inactive" "$OUT"
+
+# 38. server-update: an active timer that is not enabled warns.
+make_fixture upd-disabled "$SATURDAY"
+STUB_SERVER_UPDATE_ENABLED="disabled" make_stubs "$FIXTURE/bin"
+seed_baseline
+fs_seed_healthy
+AH_NOW="$SATURDAY 11:00"
+run_check upd-disabled
+assert_finding "a disabled server-update.timer warns" \
+  "timer:server-update.timer:disabled" "$OUT"
+
+# 39. server-update: the last upgrade run failing warns.
+make_fixture upd-failed "$SATURDAY"
+STUB_SERVER_UPDATE_RESULT="exit-code" make_stubs "$FIXTURE/bin"
+seed_baseline
+fs_seed_healthy
+AH_NOW="$SATURDAY 11:00"
+run_check upd-failed
+assert_finding "a failed server-update run warns" "server-update:failed" "$OUT"
+
+# 40. Backstop: a dead backstop timer means a dead daemon goes unnoticed.
+make_fixture backstop-inactive "$SATURDAY"
+STUB_BACKSTOP_STATE="inactive" make_stubs "$FIXTURE/bin"
+seed_baseline
+fs_seed_healthy
+AH_NOW="$SATURDAY 11:00"
+run_check backstop-inactive
+assert_finding "an inactive backstop timer warns" \
+  "timer:automation-health-backstop.timer:inactive" "$OUT"
+
+# 41. Backstop: an active timer with no next trigger is wedged.
+make_fixture backstop-no-next "$SATURDAY"
+STUB_BACKSTOP_NEXT="n/a" make_stubs "$FIXTURE/bin"
+seed_baseline
+fs_seed_healthy
+AH_NOW="$SATURDAY 11:00"
+run_check backstop-no-next
+assert_finding "a wedged backstop timer warns" \
+  "timer:automation-health-backstop.timer:no-next" "$OUT"
+
+# 42. Backstop: the last backstop fire failing warns.
+make_fixture backstop-failed "$SATURDAY"
+STUB_BACKSTOP_RESULT="exit-code" make_stubs "$FIXTURE/bin"
+seed_baseline
+fs_seed_healthy
+AH_NOW="$SATURDAY 11:00"
+run_check backstop-failed
+assert_finding "a failed backstop result warns" \
+  "backstop:failed-result" "$OUT"
 
 # Summary
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
