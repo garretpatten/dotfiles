@@ -231,6 +231,11 @@ What it checks:
   state that never finished, a missed day, a non-zero runner exit in
   `run.log`, degraded text (re-authorization, missing token), a hung run
   (lock held, no finish line after 90 minutes), and `run.log` over 50 MB.
+  The hung check is a backstop: every runner already caps its
+  `opencode run` with a hard timeout, so a wedged model run kills itself
+  and logs `run finished (status 124)` long before this check fires — it
+  still covers hangs the runner cannot see (for example, a wedged
+  checker process before the model is ever invoked).
   When the state file has already moved on to a newer day — the
   watchdog's own guard overwrites it moments before the self-check — the
   expected day is judged from the runner's `run finished` line in
