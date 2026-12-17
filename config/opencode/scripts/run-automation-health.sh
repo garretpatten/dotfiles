@@ -71,7 +71,10 @@ status=0
 if [[ "$check_rc" == "10" ]]; then
   printf '[%s] Automation Health: notify-worthy findings; invoking the skill\n' \
     "$(TZ='America/New_York' date '+%F %T %z')" >>"$log_file"
-  opencode run --auto --model opencode-go/glm-5.3-flash \
+  # Hard cap: a wedged alert run must die so the flock releases and the
+  # day's later fire can retry; the watchdog only alerts, it never kills.
+  run_timeout=1800
+  timeout --kill-after=2m "$run_timeout" opencode run --auto --model opencode-go/glm-5.3-flash \
     "@automation-health Send today's Automation Health alert. Helper: $checker" \
     2>&1 | tee -a "$log_file" || status=$?
 elif [[ "$check_rc" != "0" ]]; then

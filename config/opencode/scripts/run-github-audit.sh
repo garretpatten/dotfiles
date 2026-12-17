@@ -44,8 +44,12 @@ cd "$HOME"
 printf '\n[%s] GitHub Standards Audit run starting\n' \
   "$(TZ='America/New_York' date '+%F %T %z')" >>"$log_file"
 
+# Hard cap: a wedged opencode run must die so the flock releases and the
+# day's later fire can retry; the watchdog only alerts, it never kills.
+# The monthly audit touches every repository, so it gets a longer cap.
+run_timeout=3600
 status=0
-opencode run --auto --model opencode-go/glm-5.3-flash \
+timeout --kill-after=2m "$run_timeout" opencode run --auto --model opencode-go/glm-5.3-flash \
   "@github-audit Run this month's standards audit." 2>&1 | tee -a "$log_file" || status=$?
 
 printf '[%s] GitHub Standards Audit run finished (status %s)\n' \

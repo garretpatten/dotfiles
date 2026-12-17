@@ -387,9 +387,17 @@ automations invoke them through `~/.dotfiles_path` so they keep working
 wherever the clone sits. Each runner invokes its skill with:
 
 ```sh
-opencode run --auto --model opencode-go/glm-5.3-flash \
+timeout --kill-after=2m "$run_timeout" opencode run \
+  --auto --model opencode-go/glm-5.3-flash \
   "@sale-watch Run today's Sale Watch scan."
 ```
+
+Every runner caps its `opencode run` at 30 minutes (60 for the monthly
+standards audit). A run that hits the cap is killed, logs
+`run finished (status 124)`, and releases the runner's flock, so the
+day's later scheduled fire rebuilds instead of skipping behind a hung
+process; the Automation Health watchdog then reports the timed-out day
+as a failed run.
 
 - Sale Watch runs every morning: first run at 5:00 AM ET, retry at 7:00
   AM ET.

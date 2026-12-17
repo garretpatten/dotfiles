@@ -44,8 +44,11 @@ cd "$HOME"
 printf '\n[%s] GitHub Security Issues run starting\n' \
   "$(TZ='America/New_York' date '+%F %T %z')" >>"$log_file"
 
+# Hard cap: a wedged opencode run must die so the flock releases and the
+# week's later fire can retry; the watchdog only alerts, it never kills.
+run_timeout=1800
 status=0
-opencode run --auto --model opencode-go/glm-5.3-flash \
+timeout --kill-after=2m "$run_timeout" opencode run --auto --model opencode-go/glm-5.3-flash \
   "@github-security-issues Run this week's GitHub security issues review." 2>&1 | tee -a "$log_file" || status=$?
 
 printf '[%s] GitHub Security Issues run finished (status %s)\n' \

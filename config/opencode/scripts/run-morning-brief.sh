@@ -32,8 +32,12 @@ cd "$HOME"
 printf '\n[%s] Morning Brief run starting\n' \
   "$(TZ='America/New_York' date '+%F %T %z')" >>"$log_file"
 
+# Hard cap: a wedged opencode run must die so the flock releases and the
+# day's later fire can retry; the watchdog only alerts, it never kills
+# (2026-12-17: the 06:00 fire hung at the send step for ~70 minutes).
+run_timeout=1800
 status=0
-opencode run --auto --model opencode-go/glm-5.3-flash \
+timeout --kill-after=2m "$run_timeout" opencode run --auto --model opencode-go/glm-5.3-flash \
   "@morning-brief Send today's Morning Brief." 2>&1 | tee -a "$log_file" || status=$?
 
 printf '[%s] Morning Brief run finished (status %s)\n' \
