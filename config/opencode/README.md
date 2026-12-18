@@ -65,6 +65,20 @@ OpenCode mobile app can open; sending it one message from the phone
 attaches the push callback its 11:00 AM failure alert needs (renew it
 monthly). Interactively, select the agent in any session.
 
+`agents/github-fixer.md` defines Garret's **GitHub Fixer** agent,
+recreated from the Grok Bot "Coder" (its original name). It resolves
+GitHub security and quality issues across his repos: the daily
+choice-first **Daily Fixes** routine documented in Scheduled usage
+below, plus general fixing on request. Its `permissions` enforce the
+hard rules — merging, closing issues, touching secrets, deleting a
+repo, force-pushing, and pushing to the common default branches all
+denied — and the Markdown body is the system prompt with the rest of
+the rules, the routine's fixed steps, the after-pick fix flow, and the
+state file contract. `scripts/run-github-fixer.sh` runs it headlessly
+for the `GitHub Fixer daily fixes` automation, continuing the dedicated
+`ses_github_fixer` session in the Projects directory — the session
+Garret picks issues in, from the OpenCode mobile app or anywhere.
+
 ## Sale Watch
 
 `skills/sale-watch/` replaces the former Sale Watch Grok Bot. Each run
@@ -416,7 +430,8 @@ timeout --kill-after=2m "$run_timeout" opencode run \
 ```
 
 Every runner caps its `opencode run` at 30 minutes (60 for the monthly
-standards audit). A run that hits the cap is killed, logs
+standards audit and the GitHub Fixer). A run that hits the cap is
+killed, logs
 `run finished (status 124)`, and releases the runner's flock, so the
 day's later scheduled fire rebuilds instead of skipping behind a hung
 process; the Automation Health watchdog then reports the timed-out day
@@ -426,7 +441,14 @@ as a failed run.
   AM ET.
 - GitHub Security Issues runs on Mondays at 5:00 AM, 6:00 AM, and 7:00
   AM ET; the later two fires are retries in case the main run didn't
-  finish, and the main run is done before Coder's 8 AM Daily Fixes.
+  finish, and the main run is done before GitHub Fixer's 8 AM Daily
+  Fixes.
+- GitHub Fixer runs daily at 8:00 AM ET, with 10:00 AM and 12:00 PM ET
+  retries; the agent's state-file gate makes later firings no-ops
+  after a completed day, and the 12:00 firing sends a phone push if
+  the day is still incomplete. The run is choice-first: it vets, ranks,
+  and reports 3–5 options only — Garret picks in the session, and only
+  then does the agent fix and open a PR (never merge).
 - GitHub Standards Audit runs the 1st of every month at 6:00 AM ET,
   retry at 8:00 AM ET; the skill's run-state guard keeps the retry from
   doing the audit twice. Instead of printing a findings report, it
@@ -471,9 +493,10 @@ false` in its config turns it off).
 
 The automations live only in the OpenCode service database, so a rebuilt
 server starts with none. `scripts/provision-automations.sh` recreates
-them idempotently over the server API (`opencode api`): it creates the
-nine entries when missing, replaces same-named entries whose schedule
-or command drifted, and leaves every other automation alone. It needs the
+them idempotently over the server API (`opencode api`): it creates
+every entry in its spec when missing, replaces same-named entries whose
+schedule or command drifted, and leaves every other automation alone.
+It needs the
 OpenCode background service up; on the home server that service runs
 under a systemd user unit (`opencode.service`) provisioned by
 ubuntu-setup-scripts (`config/server/opencode-service.sh`), so it
@@ -565,6 +588,25 @@ sends nothing, and keeps `lastDigestCompletedAt` so the 9 PM retry
 re-runs with the same window. Replacing the Grok Bot's
 `/home/box/agent-data/personal-reporter/run-state.json`.
 
-All nine files are machine-local state that provisioning never
+Note Taker writes
+`$HOME/.local/state/note-taker/run-state.json` holding the
+`{"lastScheduledRun": "<Sunday YYYY-MM-DD>", "status": "completed" |
+"failed", "at", "notes", "lastError"}` shape, with `history.jsonl`
+alongside accumulating every run. The gate is per week: a later
+same-Sunday fire that sees `completed` stops silently, and a failed
+run records `failed` with `lastError` and arms the next retry; the
+11:00 AM firing sends a phone push if the week is still incomplete.
+
+GitHub Fixer writes
+`$HOME/.local/state/github-fixer/run-state.json` holding the
+`{"lastScheduledRun": "<YYYY-MM-DD>", "status": "completed" | "failed",
+"at", "notes", "lastError"}` shape, with `history.jsonl` alongside
+accumulating every run. The gate is per day: a later same-day fire
+that sees `completed` stops silently, a failed run records `failed`
+with `lastError` and arms the next retry, and the 12:00 PM firing
+sends a phone push if the day is still incomplete. Replacing the Grok
+Bot's `/home/box/agent-data/github-fixer/run-state.json`.
+
+All of these files are machine-local state that provisioning never
 touches: the synced note and the GitHub issues are shared, the schedule
 state is not.

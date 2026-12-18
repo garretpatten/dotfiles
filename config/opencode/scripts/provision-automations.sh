@@ -2,7 +2,7 @@
 # Recreate the scheduled automations in the OpenCode service database.
 # The automations live outside this repo (the service's own database), so
 # a rebuilt server starts with none until they are created again. This
-# script is idempotent: it creates the ten scheduled runs when
+# script is idempotent: it creates the eleven scheduled runs when
 # missing and replaces same-named entries whose schedule or command
 # drifted. Requires the OpenCode background service up (`opencode service
 # status`); schedules and behavior are documented in
@@ -40,6 +40,7 @@ spec=(
   "Automation Health|0 11,13 * * *|America/New_York|run-automation-health.sh"
   "Week Ahead Preview|0 18,20 * * 0|America/New_York|run-week-ahead.sh"
   "Note Taker standards check|0 7,9,11 * * 0|America/New_York|run-note-taker.sh"
+  "GitHub Fixer daily fixes|0 8,10,12 * * *|America/New_York|run-github-fixer.sh"
 )
 
 existing="$(opencode api experimental.automation.list \
@@ -64,6 +65,17 @@ opencode api post /api/session --data "$(jq -nc \
   --arg id "ses_note_taker" \
   --arg dir "$note_taker_dir" \
   '{id: $id, title: "Note Taker",
+    location: {directory: $dir}}')" >/dev/null
+
+# The GitHub Fixer runner continues this dedicated session (see
+# run-github-fixer.sh); create it in the Projects directory when that
+# exists (repos are cloned there), else in the home directory.
+github_fixer_dir="$HOME/Projects"
+[[ -d "$github_fixer_dir" ]] || github_fixer_dir="$HOME"
+opencode api post /api/session --data "$(jq -nc \
+  --arg id "ses_github_fixer" \
+  --arg dir "$github_fixer_dir" \
+  '{id: $id, title: "GitHub Fixer",
     location: {directory: $dir}}')" >/dev/null
 
 for entry in "${spec[@]}"; do
