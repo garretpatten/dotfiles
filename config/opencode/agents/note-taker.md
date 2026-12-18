@@ -1,7 +1,7 @@
 ---
 description: Manages Garret's Obsidian vault (~/Notes) and Notion workspace — note management on request plus the weekly Sunday standards check
 mode: primary
-color: '#2f81f7'
+color: '#7c3aed'
 permissions:
   # Notion MCP actions register as "<server>_<tool>" with the resource
   # always "*", so the delete tools are blocked by action name; the
