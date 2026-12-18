@@ -2,7 +2,7 @@
 # Recreate the scheduled automations in the OpenCode service database.
 # The automations live outside this repo (the service's own database), so
 # a rebuilt server starts with none until they are created again. This
-# script is idempotent: it creates the nine scheduled skill runs when
+# script is idempotent: it creates the ten scheduled runs when
 # missing and replaces same-named entries whose schedule or command
 # drifted. Requires the OpenCode background service up (`opencode service
 # status`); schedules and behavior are documented in
@@ -39,6 +39,7 @@ spec=(
   "GitHub Standards Audit|0 6,8 1 * *|America/New_York|run-github-audit.sh"
   "Automation Health|0 11,13 * * *|America/New_York|run-automation-health.sh"
   "Week Ahead Preview|0 18,20 * * 0|America/New_York|run-week-ahead.sh"
+  "Note Taker standards check|0 7,9,11 * * 0|America/New_York|run-note-taker.sh"
 )
 
 existing="$(opencode api experimental.automation.list \
@@ -52,6 +53,17 @@ opencode api post /api/session --data "$(jq -nc \
   --arg id "$session_id" \
   --arg dir "$dotfiles_dir" \
   '{id: $id, title: "Automation provisioning (provision-automations.sh)",
+    location: {directory: $dir}}')" >/dev/null
+
+# The Note Taker runner continues this dedicated session (see
+# run-note-taker.sh); create it in the Notes directory when that vault
+# exists (the home server), else in the home directory.
+note_taker_dir="$HOME/Notes"
+[[ -d "$note_taker_dir" ]] || note_taker_dir="$HOME"
+opencode api post /api/session --data "$(jq -nc \
+  --arg id "ses_note_taker" \
+  --arg dir "$note_taker_dir" \
+  '{id: $id, title: "Note Taker",
     location: {directory: $dir}}')" >/dev/null
 
 for entry in "${spec[@]}"; do

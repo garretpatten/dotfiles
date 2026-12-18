@@ -17,11 +17,13 @@ ignores:
   - 'config/opencode/skills/obsidian-skills/**'
   - 'config/tmux/plugins/**'
 
-# Command files start with the `@skill $ARGUMENTS` invocation because their body
-# is sent as the prompt; a first-line H1 is not appropriate there.
+# Command and agent files' bodies are sent as prompts (a command's
+# `@skill $ARGUMENTS` invocation, an agent's system prompt), so a
+# first-line H1 is not appropriate there.
 overrides:
   - filter:
       - 'config/opencode/commands/*.md'
+      - 'config/opencode/agents/*.md'
     config:
       MD041: false
     combine: merge

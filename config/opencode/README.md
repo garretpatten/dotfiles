@@ -2,8 +2,9 @@
 
 This directory holds the global OpenCode configuration: the
 `opencode.jsonc`/`opencode.work.jsonc` config variants, global agent
-instructions (`AGENTS.md`), commands (`commands/`), skills (`skills/`),
-scheduled-run scripts (`scripts/`), and TUI preferences (`cli.json`).
+instructions (`AGENTS.md`), agents (`agents/`), commands (`commands/`),
+skills (`skills/`), scheduled-run scripts (`scripts/`), and TUI
+preferences (`cli.json`).
 Provisioning links selected entries into the real `~/.config/opencode/` —
 see
 [docs/opencode/README.md](../../docs/opencode/README.md) for the hybrid
@@ -46,6 +47,23 @@ and how a scheduled skill runs.
 - **`resolve-issue`** — resolve a GitHub issue in the checked-out
   repository: branch off, fix, commit, push, and open a PR.
 - **`obsidian-skills`** — pinned submodule of Obsidian-related skills.
+
+## Agents
+
+`agents/note-taker.md` defines Garret's **Note Taker** agent, recreated
+from the former Grok Bot. It manages the Obsidian vault at `$HOME/Notes`
+and the Notion workspace: general note management on request, plus the
+weekly Sunday standards check documented in Scheduled usage below. Its
+`permissions` enforce the hard rules — Notion page/database/comment
+deletion denied, vault README/AGENTS edits denied, and deleting any
+Obsidian note asking — and the Markdown body is the system prompt with
+the rest of the rules, the weekly check's fixed steps, and the state
+file contract. `scripts/run-note-taker.sh` runs it headlessly for the
+`Note Taker standards check` automation, continuing the dedicated
+`ses_note_taker` session in the Notes directory — the same session the
+OpenCode mobile app can open; sending it one message from the phone
+attaches the push callback its 11:00 AM failure alert needs (renew it
+monthly). Interactively, select the agent in any session.
 
 ## Sale Watch
 
@@ -424,6 +442,10 @@ false` in its config turns it off).
 - Week Ahead runs Sundays at 6:00 PM ET, retry at 8:00 PM ET; the
   `week_start` state guard keeps the retry from sending a second
   preview for the same week.
+- Note Taker runs Sundays at 7:00 AM ET, with 9:00 AM and 11:00 AM ET
+  retries; the agent's state-file gate makes later firings no-ops after
+  a completed week, and the 11:00 firing sends a phone push if the week
+  is still incomplete.
 - Cyber Security Morning Brief runs weekdays at 7:30 AM ET, retry at
   9:30 AM ET; the completion guard keeps the retry from sending a second
   email.

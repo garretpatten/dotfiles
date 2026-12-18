@@ -20,6 +20,7 @@ directory — macOS-setup-scripts for the Macs, ubuntu-setup-scripts (its
 | Entry            | Personal machines                          | Work machines (`~/.machine_work`)               |
 | ---------------- | ------------------------------------------ | ----------------------------------------------- |
 | `AGENTS.md`      | symlink                                    | symlink                                         |
+| `agents/`        | symlink                                    | symlink                                         |
 | `commands/`      | symlink                                    | symlink                                         |
 | `opencode.jsonc` | symlink → `config/opencode/opencode.jsonc` | symlink → `config/opencode/opencode.work.jsonc` |
 | `skills/`        | whole-dir symlink                          | real dir; each clone skill linked per-entry     |
