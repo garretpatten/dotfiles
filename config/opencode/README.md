@@ -292,7 +292,10 @@ experimental.automation.list` must contain every spec entry with the
   OpenCode launches, updates, and `opencode service start` fork the
   daemon outside the unit, automations keep firing, and the finding's
   hint is the reconcile (`opencode service stop && systemctl --user
-start opencode.service`). An inactive unit with no daemon is critical
+start opencode.service`). ubuntu-setup-scripts provisions an
+  `opencode-reconcile.timer` that applies that reconcile automatically
+  every 15 minutes when the machine is quiet, so a live warning means
+  the timer has not yet caught up. An inactive unit with no daemon is critical
   — nothing can fire. The `calendar`, `tasks`, `github`, and
   machine-local `gmail` MCP servers must be connected; `gmail` down is
   critical (it is the only email path, including this alert). The MCP

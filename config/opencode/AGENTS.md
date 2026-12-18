@@ -42,7 +42,9 @@ with `opencode service set env GOOGLE_OAUTH_CLIENT_ID/SECRET …` and run
 `systemctl --user start opencode.service` (see `docs/opencode/README.md`), then
 retry `/mcps` sign-in. Prefer `systemctl --user start` over `opencode service
 start` on machines where the unit exists — the CLI forks the daemon outside
-systemd, leaving the unit inactive until reconciled. Run `service set` from a
+systemd, leaving the unit inactive until reconciled. The
+`opencode-reconcile.timer` provisioned by ubuntu-setup-scripts re-applies
+that reconcile every 15 minutes when the machine is quiet. Run `service set` from a
 normal terminal, not inside an OpenCode session — it stops the service, which
 aborts in-flight session commands. Never write literal credentials into any
 file in this repository.
