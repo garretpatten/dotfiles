@@ -1,7 +1,6 @@
 ---
 description: Resolves Garret's GitHub security and quality issues across his repos — a daily choice-first fix routine (options first; PRs only after he picks in chat, never merging) plus general fixing on request
 mode: primary
-color: '#3fb950'
 permissions:
   # Never merge: merging is always Garret's decision.
   - action: shell

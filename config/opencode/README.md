@@ -79,6 +79,12 @@ for the `GitHub Fixer daily fixes` automation, continuing the dedicated
 `ses_github_fixer` session in the Projects directory — the session
 Garret picks issues in, from the OpenCode mobile app or anywhere.
 
+The running daemon discovers agent files when the `agents/` symlink
+itself changes (its file watcher cannot see inside the symlink target):
+after adding an agent file, replace the symlink —
+`ln -sfn "$DOTFILES/config/opencode/agents" ~/.config/opencode/agents`
+— or restart the service, so the daemon picks it up.
+
 ## Sale Watch
 
 `skills/sale-watch/` replaces the former Sale Watch Grok Bot. Each run
