@@ -2,7 +2,7 @@
 # Recreate the scheduled automations in the OpenCode service database.
 # The automations live outside this repo (the service's own database), so
 # a rebuilt server starts with none until they are created again. This
-# script is idempotent: it creates the eleven scheduled runs when
+# script is idempotent: it creates the thirteen scheduled runs when
 # missing and replaces same-named entries whose schedule or command
 # drifted. Requires the OpenCode background service up (`opencode service
 # status`); schedules and behavior are documented in
@@ -41,6 +41,8 @@ spec=(
   "Week Ahead Preview|0 18,20 * * 0|America/New_York|run-week-ahead.sh"
   "Note Taker standards check|0 7,9,11 * * 0|America/New_York|run-note-taker.sh"
   "GitHub Fixer daily fixes|0 8,10,12 * * *|America/New_York|run-github-fixer.sh"
+  "Gmail Manager recruiter sweep|0 8,9,10 * * 1-5|America/New_York|run-gmail-recruiter-sweep.sh"
+  "Gmail Manager cleanup|30 8,9,10 * * 5|America/New_York|run-gmail-cleanup.sh"
 )
 
 existing="$(opencode api experimental.automation.list \
@@ -76,6 +78,15 @@ opencode api post /api/session --data "$(jq -nc \
   --arg id "ses_github_fixer" \
   --arg dir "$github_fixer_dir" \
   '{id: $id, title: "GitHub Fixer",
+    location: {directory: $dir}}')" >/dev/null
+
+# The Gmail Manager runners continue this dedicated session (see
+# run-gmail-recruiter-sweep.sh and run-gmail-cleanup.sh); create it in
+# the home directory so both routines share one thread with Garret.
+opencode api post /api/session --data "$(jq -nc \
+  --arg id "ses_gmail_manager" \
+  --arg dir "$HOME" \
+  '{id: $id, title: "Gmail Manager",
     location: {directory: $dir}}')" >/dev/null
 
 for entry in "${spec[@]}"; do
