@@ -956,6 +956,21 @@ STUB_OBSIDIAN_JOURNAL_FILE="$FIXTURE/obs-journal.txt" AH_NOW="$SATURDAY 11:00" \
 assert_absent_finding "a recovered reconnect is routine, not a finding" \
   "obsidian-sync:journal" "$OUT"
 
+# 35b. A busy vault can go hours without an idle "Fully synced" line;
+#      transfer confirmations after the last disconnect prove recovery
+#      just as well, so traffic without the idle line must stay quiet.
+printf '%s\n' \
+  "[Sat 08:00] obsidian-sync: disconnected" \
+  "[Sat 09:00] obsidian-sync: disconnected" \
+  "[Sat 10:00] obsidian-sync: disconnected" \
+  "[Sat 10:05] obsidian-sync: Accepted Computers/AI/AI Strategy.md" \
+  "[Sat 10:06] obsidian-sync: Upload complete Computers/AI/AI Strategy.md" \
+  >"$FIXTURE/obs-journal.txt"
+STUB_OBSIDIAN_JOURNAL_FILE="$FIXTURE/obs-journal.txt" AH_NOW="$SATURDAY 11:00" \
+  run_check obs-disconnects
+assert_absent_finding "transfer activity after a disconnect proves recovery" \
+  "obsidian-sync:journal" "$OUT"
+
 # 36. Obsidian sync: conflict files in the vault are reported with paths.
 make_fixture obs-conflicts "$SATURDAY"
 make_stubs "$FIXTURE/bin"

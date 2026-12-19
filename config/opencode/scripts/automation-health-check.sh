@@ -1452,7 +1452,13 @@ check_obsidian_sync() {
     else
       last_disc="$(grep -in "disconnect" <<<"$jout" | tail -1 || true)"
       if [[ -n "$last_disc" ]]; then
-        if ! tail -n +"${last_disc%%:*}" <<<"$jout" | grep -qi "fully synced"; then
+        # "Fully synced" only prints when the watcher is idle, so hours
+        # of healthy change traffic can pass without it. Transfer
+        # confirmations after the last disconnect — an accepted push, a
+        # finished upload, a landed download — are equally proof the
+        # sync recovered, so accept any of them.
+        if ! tail -n +"${last_disc%%:*}" <<<"$jout" |
+          grep -qiE "fully synced|accepted|upload complete|downloaded"; then
           sample="${last_disc#*:}"
           add_finding "obsidian-sync:journal" warning \
             "obsidian-sync.service has not completed a sync since its last disconnect" \
