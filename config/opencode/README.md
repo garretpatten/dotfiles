@@ -286,9 +286,12 @@ Response.md`, read at the start of every run; an unreadable note
   report covers each recruiter with the verdict, any flags, the bars
   that decided it, and a Gmail link to the draft.
 - **Friday cleanup** — Fridays at 8:30 AM ET, retries at 9:30 and
-  10:30 AM ET. It trashes pure marketing mail still in the inbox and
-  unsubscribes only through one-click HTTPS links (a GET, or an RFC
-  8058 one-click POST via `curl`). Recruiter, security, account,
+  10:30 AM ET. Like the sweep, the window is the time since the last
+  completed run (8 days on a first run) — the cleanup never pages the
+  whole inbox. Each run trashes pure marketing mail that arrived
+  inside the window and is still in the inbox, and unsubscribes only
+  through one-click HTTPS links (a GET, or an RFC 8058 one-click POST
+  via `curl`). Recruiter, security, account,
   receipt, order, and personal mail are never touched; anything
   uncertain is reported, never moved. A marketing sender that sent 2
   or more emails in the last 30 days is listed as a Promos filter
@@ -697,7 +700,9 @@ weekday sweep and `$HOME/.local/state/gmail-cleanup/run-state.json`
 for the Friday cleanup, both holding the `{"lastScheduledRun":
 "<YYYY-MM-DD>", "status": "completed" | "failed", "at", "notes",
 "lastError"}` shape, with `history.jsonl` alongside accumulating every
-run. The gate is per day for each: a later same-day fire that sees
+run. Both routines scan only the window since the previous record's
+`at` — 8 days on a first run — so the cleanup never pages the whole
+inbox. The gate is per day for each: a later same-day fire that sees
 `completed` stops silently, a failed run records `failed` with
 `lastError` and arms the next retry, and each routine's final firing
 (10:00 AM ET weekdays, 10:30 AM ET Fridays) sends a phone push if the

@@ -147,11 +147,16 @@ steps:
 1. **Gate on the state file**
    /home/garret/.local/state/gmail-cleanup/run-state.json, same shape
    and same silent-stop rule as the sweep's gate.
-2. **Scan the inbox.** Search for threads still in the inbox
-   (`in:inbox`, paginating) and classify each: pure marketing mail;
-   protected mail (recruiter, security, account, receipt, order,
-   personal) which is never touched; or uncertain mail, which is
-   reported only, never moved.
+2. **Scan the inbox window.** The window is the time since the last
+   completed run — the previous record's `at`; on a first run (no
+   usable state) look back 8 days. Search for threads still in the
+   inbox whose messages arrived inside the window (`in:inbox
+newer_than:<N>d` with N covering the window, keeping only
+   messages whose date falls inside it) and classify each: pure
+   marketing mail; protected mail (recruiter, security, account,
+   receipt, order, personal) which is never touched; or uncertain
+   mail, which is reported only, never moved. Never page through the
+   whole inbox — the routine processes only the window.
 3. **Trash pure marketing** — `trash_thread` for a whole marketing
    thread, `trash_message` when a thread mixes marketing and protected
    mail. Count what you trash.
