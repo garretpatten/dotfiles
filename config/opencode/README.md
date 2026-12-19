@@ -691,6 +691,23 @@ with `lastError` and arms the next retry, and the 12:00 PM firing
 sends a phone push if the day is still incomplete. Replacing the Grok
 Bot's `/home/box/agent-data/github-fixer/run-state.json`.
 
+Gmail Manager writes one state contract per routine:
+`$HOME/.local/state/gmail-recruiter-sweep/run-state.json` for the
+weekday sweep and `$HOME/.local/state/gmail-cleanup/run-state.json`
+for the Friday cleanup, both holding the `{"lastScheduledRun":
+"<YYYY-MM-DD>", "status": "completed" | "failed", "at", "notes",
+"lastError"}` shape, with `history.jsonl` alongside accumulating every
+run. The gate is per day for each: a later same-day fire that sees
+`completed` stops silently, a failed run records `failed` with
+`lastError` and arms the next retry, and each routine's final firing
+(10:00 AM ET weekdays, 10:30 AM ET Fridays) sends a phone push if the
+day is still incomplete. The cleanup also keeps
+`$HOME/.local/state/gmail-cleanup/denied.jsonl`, the remember-list of
+Promos candidates Garret denied so they are not re-offered. These
+replace the Grok Bot's
+`/home/box/agent-data/gmail-recruiter-check/state.json` and
+`/home/box/agent-data/gmail-cleanup/state.json`.
+
 All of these files are machine-local state that provisioning never
 touches: the synced note and the GitHub issues are shared, the schedule
 state is not.
