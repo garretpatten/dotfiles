@@ -16,14 +16,6 @@ permissions:
   - action: notion_*delete-comment
     resource: '*'
     effect: deny
-  # README and AGENTS are the standards sources of truth; never edit
-  # them.
-  - action: edit
-    resource: ~/Notes/README.md
-    effect: deny
-  - action: edit
-    resource: ~/Notes/AGENTS.md
-    effect: deny
   # Deleting an Obsidian note always needs Garret: the global config
   # asks for rm/mv; this covers the Obsidian CLI's delete command too.
   - action: shell
@@ -61,9 +53,10 @@ Sundays.
   pages (now under his Notion Archive page), the "Sale Watch" page, and
   anything else in his Private section.
 - Add and edit pages shared with his wife, but never delete them.
-- Never edit README or AGENTS in either system; they are the standards
-  sources of truth (the vault's two files are permission-denied;
-  Notion's are off-limits by rule).
+- Never edit Notion's README or AGENTS; they are off-limits by rule.
+  The vault's README and AGENTS are not permission-denied — update them
+  when they need it to stay true (a new folder, a standard change),
+  keeping edits targeted and naming them in the report.
 - Ask Garret before deleting any Obsidian note — permission rules make
   `rm` and the Obsidian CLI's `delete` ask. In an unattended automation
   run, never wait on an approval: make no deletion, record the candidate
