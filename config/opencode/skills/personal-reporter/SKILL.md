@@ -93,8 +93,12 @@ counts, and the sources.
     "## New entries (Personal Reporter)" as one line, using `TODAY`:
 
     ```text
-    YYYY-MM-DD | area | HELD | reason folded into the headline | url
+    YYYY-MM-DD | area | HELD | reason folded into the headline | <url>
     ```
+
+    Wrap the url in angle brackets (`<https://…>`), never a bare URL:
+    bare URLs fail the vault's markdownlint MD034 (no-bare-urls), and
+    every appended log line sits at end-of-file where those errors fire.
 
     `area` is one of Sports, Local, Schools, BC Sports, nCino. Do not
     write REPORTED lines yet — they are appended in step 12, only after
@@ -127,8 +131,10 @@ counts, and the sources.
     `TODAY`:
 
     ```text
-    YYYY-MM-DD | area | REPORTED | headline | url
+    YYYY-MM-DD | area | REPORTED | headline | <url>
     ```
+
+    Same `<url>` wrapping as step 10.
 
     Then rewrite the state file, keeping every other field, with:
 
