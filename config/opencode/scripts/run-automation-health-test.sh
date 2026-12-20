@@ -7,5 +7,9 @@
 # and alert memory are never modified.
 set -euo pipefail
 
+# shellcheck disable=SC2034  # declared for the checker's runner scan
+# The state directory the exec'd daily runner works in.
+state_dir="$HOME/.local/state/automation-health"
+
 export AUTOMATION_HEALTH_TEST=1
 exec "$(dirname "$(readlink -f "$0")")/run-automation-health.sh"
