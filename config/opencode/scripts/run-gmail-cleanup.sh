@@ -7,20 +7,17 @@
 # failure push deterministic.
 #
 # Every fire continues the dedicated ses_gmail_manager session, created
-# in the home directory and shared with the weekday recruiter-sweep
-# runner, so both routines report into the one thread Garret reads,
-# replies in, and opens from the phone. The two runners also share one
-# cross-lock (on top of each runner's own state lock): only one Gmail
-# Manager run is ever in flight, so a fire is never wedged behind a
-# concurrent one — the loser logs the skip and its later fire covers
-# the day.
+# in the home directory — the one thread Garret reads cleanup reports
+# in, approves or denies Promos filter candidates in, and opens from the
+# phone (one message attaches the push callback; renew monthly). The
+# weekday recruiter sweep left this agent on 2026-12-20 (Grok Bot owns
+# it again), so the cleanup is the agent's only scheduled routine.
 set -euo pipefail
 
 state_dir="$HOME/.local/state/gmail-cleanup"
 run_name="Gmail Manager cleanup"
 agent="gmail-manager"
 session="ses_gmail_manager"
-shared_lock="$HOME/.local/state/gmail-manager.lock"
 prompt="Scheduled Gmail Manager cleanup run. Run today's cleanup exactly as your instructions specify: classify, trash pure marketing, unsubscribe, report candidates — no filters."
 run_timeout=1800
 final_fire="10:30"

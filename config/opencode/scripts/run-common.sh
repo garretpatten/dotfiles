@@ -20,8 +20,8 @@
 #                final-fire behavior (degrade the send, record the day
 #                failed, send the failure push) keys off a deterministic
 #                flag instead of reading the clock
-#   shared_lock  extra lock path (Gmail Manager) also held for the whole
-#                run, so sibling routines never overlap
+#   shared_lock  optional extra lock path, also held for the whole run so
+#                sibling routines never overlap
 #   gate_jq      jq filter for the bash-side completion gate, evaluated
 #                with $today / $tomorrow / $monday bound; default: the
 #                canonical completed-today state

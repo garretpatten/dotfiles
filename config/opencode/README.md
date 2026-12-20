@@ -80,23 +80,23 @@ for the `GitHub Fixer daily fixes` automation, continuing the dedicated
 Garret picks issues in, from the OpenCode mobile app or anywhere.
 
 `agents/gmail-manager.md` defines Garret's **Gmail Manager** agent,
-recreated from the former Gmail Manager Grok Bot and taking both Gmail
-routines back from the Inbox Manager Grok Bot (now LinkedIn-only). It
-manages his Gmail: the weekday recruiter sweep and Friday marketing
+recreated from the former Gmail Manager Grok Bot. It
+manages his Gmail: the Friday marketing
 cleanup documented in Scheduled usage below, plus general Gmail help on
 request. Its `permissions` enforce the hard rules — sending, replying,
-and forwarding denied — while allowing the routines' unattended writes
-(trash, drafts, labels, and filters after his approval), and the
-Markdown body is the system prompt with the rest of the rules, both
-routines' fixed steps, the after-approval filter flow, and the state
-file contracts. `scripts/run-gmail-recruiter-sweep.sh` and
-`scripts/run-gmail-cleanup.sh` run it headlessly for their automations,
+and forwarding denied — while allowing the routine's unattended writes
+(trash, and filters after his approval) plus the drafts and labels
+general Gmail help needs, and the
+Markdown body is the system prompt with the rest of the rules, the
+cleanup's fixed steps, the after-approval filter flow, and the state
+file contract. `scripts/run-gmail-cleanup.sh` runs it headlessly for its
+automation,
 continuing the dedicated `ses_gmail_manager` session in the home
 directory — the one thread Garret reads reports in, approves Promos
 candidates in, and opens from the phone (one message attaches the push
-callback; renew monthly). The recruiter reply criteria stay out of this
-repo: every sweep reads the private Recruiter Response note in the
-vault.
+callback; renew monthly). The weekday recruiter sweep was this agent's
+routine from 2026-12-19 to 2026-12-20; Grok Bot owns it again, and the
+agent declines sweep requests by name with that pointer.
 
 The running daemon discovers agent files when the `agents/` symlink
 itself changes (its file watcher cannot see inside the symlink target):
@@ -264,51 +264,33 @@ covers the same window.
 ## Gmail Manager
 
 `agents/gmail-manager.md` (an agent, not a skill — see Agents above)
-runs Garret's two Gmail routines through the machine-local Gmail MCP
+runs Garret's Gmail cleanup routine through the machine-local Gmail MCP
 server, reporting into the dedicated `ses_gmail_manager` session so he
-reads one thread for both. It never sends: `send_message`, `reply`, and
+reads one thread for it. It never sends: `send_message`, `reply`, and
 `forward` are permission-denied at the agent; everything it writes is a
-draft, a label, a trash, or an approved filter.
+trash or an approved filter.
 
-- **Recruiter sweep** — weekdays at 8:00 AM ET, retries at 9:00 and
-  10:00 AM ET. The window is the time since the last completed run (8
-  days on a first run). Each run labels real-person recruiter threads
-  **Jobs**, scores every recruiter by the private Recruiter Response
-  note in the vault (`$HOME/Notes/Computers/AI/Skills/Recruiter
-Response.md`, read at the start of every run; an unreadable note
-  means a gracious stay-put fallback, flagged in the report), and saves
-  one threaded, unsent reply draft per recruiter — decline by default,
-  interested or confirm only when every bar in that note clears. A
-  thread Garret already answered in gets no new draft; a thread
-  holding an unsent draft gets no second draft, and the report notes
-  his draft is still waiting. Replies are full and self-contained,
-  never pointers to another channel: the LinkedIn half of the old
-  routine stays with the Grok Bot, renamed LinkedIn Inbox Manager. The
-  report covers each recruiter with the verdict, any flags, the bars
-  that decided it, and a Gmail link to the draft.
 - **Friday cleanup** — Fridays at 8:30 AM ET, retries at 9:30 and
-  10:30 AM ET. Like the sweep, the window is the time since the last
-  completed run (8 days on a first run) — the cleanup never pages the
-  whole inbox. Each run trashes pure marketing mail that arrived
-  inside the window and is still in the inbox, and unsubscribes only
-  through one-click HTTPS links (a GET, or an RFC 8058 one-click POST
-  via `curl`). Recruiter, security, account,
-  receipt, order, and personal mail are never touched; anything
-  uncertain is reported, never moved. A marketing sender that sent 2
-  or more emails in the last 30 days is listed as a Promos filter
-  candidate to approve or deny in the session — filters are created
-  only after Garret approves, never unprompted, and denies are
-  remembered so they are not re-offered. The report stays silent when
-  nothing was trashed, nothing was unsubscribed, and nothing needs a
-  decision.
+  10:30 AM ET. The window is the time since the last completed run (8
+  days on a first run) — the cleanup never pages the whole inbox. Each
+  run trashes pure marketing mail that arrived inside the window and is
+  still in the inbox, and unsubscribes only through one-click HTTPS
+  links (a GET, or an RFC 8058 one-click POST via `curl`). Recruiter,
+  security, account, receipt, order, and personal mail are never
+  touched; anything uncertain is reported, never moved. A marketing
+  sender that sent 2 or more emails in the last 30 days is listed as a
+  Promos filter candidate to approve or deny in the session — filters
+  are created only after Garret approves, never unprompted, and denies
+  are remembered so they are not re-offered. The report stays silent
+  when nothing was trashed, nothing was unsubscribed, and nothing
+  needs a decision. The weekday recruiter sweep was this agent's other
+  routine from 2026-12-19 to 2026-12-20; Grok Bot owns it again.
 
-State: `$HOME/.local/state/gmail-recruiter-sweep/` and
-`$HOME/.local/state/gmail-cleanup/`, each with the
-`{"date", "status", "notes"}` run-state in the canonical shape (written only
-after the routine finished, so later same-day fires exit after one
-line and a failure leaves the retry armed) plus `history.jsonl`. The
-two runners share one lock file (`gmail-manager.lock`) so only one
-Gmail Manager run is ever in flight.
+State: `$HOME/.local/state/gmail-cleanup/` with the
+`{"date", "status", "notes"}` run-state in the canonical shape (written
+only after the routine finished, so later same-day fires exit after one
+line and a failure leaves the retry armed) plus `history.jsonl` and
+`denied.jsonl`, the remember-list of denied Promos candidates.
 
 ## Automation Health
 
@@ -599,17 +581,15 @@ false` in its config turns it off).
 - Personal Reporter runs daily at 7:00 PM ET, retry at 9:00 PM ET; the
   completion guard keeps the retry from re-running a finished day, and
   a nothing-new day sends no email at all.
-- Gmail Manager runs weekdays at 8:00 AM ET (recruiter sweep), retries
-  at 9:00 AM and 10:00 AM ET, and Fridays at 8:30 AM ET (marketing
-  cleanup), retries at 9:30 AM and 10:30 AM ET. Both continue the
-  `ses_gmail_manager` session; the runner's state gates make later fires
-  no-ops after a completed day, the final firing's prompt tells the
-  agent to record the day failed and send a phone push when it is
-  still incomplete, and the two runners share one cross-lock on top of
-  their own state locks so they never overlap. The sweep labels and
-  drafts only (never sends); the cleanup is report-only for filters —
+- Gmail Manager runs Fridays at 8:30 AM ET (marketing cleanup), with
+  retries at 9:30 AM and 10:30 AM ET, continuing the
+  `ses_gmail_manager` session; the runner's state gate makes later
+  fires no-ops after a completed day, and the final firing's prompt
+  tells the agent to record the day failed and send a phone push when
+  it is still incomplete. The cleanup is report-only for filters —
   candidates are listed, and filters are created only after Garret
-  approves in the session.
+  approves in the session. (The weekday recruiter sweep ran here from
+  2026-12-19 to 2026-12-20; Grok Bot owns it again.)
 - The `@skill` mention loads the skill deterministically for the headless
   run instead of relying on the model noticing its description.
 - `--auto` approves the permissions the runs need (read/edit, shell,
