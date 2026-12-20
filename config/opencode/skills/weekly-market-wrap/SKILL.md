@@ -24,16 +24,18 @@ Sending happens only through the Gmail MCP server's `send_message` tool.
    ```
 
    Keep the result as `TODAY` — the Friday the wrap covers. Derive the
-   week's Monday date, and next week's Monday through Friday dates for
-   the calendar section.
+   week's MONDAY (the Monday of this week), and next week's Monday
+   through Friday dates for the calendar section.
 
 2. **Completion guard.** Read
-   `$HOME/.local/state/weekly-market-wrap/run-state.json`. If it parses
-   and `last_completed` equals `TODAY`, this week's wrap already went
-   out: reply with the single line "Weekly Market Wrap: this week's wrap
-   already sent; nothing to do." and stop — send nothing, touch nothing.
-   A missing file, unparsable content, or any other date counts as not
-   completed.
+   `$HOME/.local/state/weekly-market-wrap/run-state.json`. If it
+   parses, holds this week's MONDAY in `weekStart` with `status`
+   `completed`, this week's wrap already went out: reply with the
+   single line "Weekly Market Wrap: this week's wrap already sent;
+   nothing to do." and stop — send nothing, touch nothing. A missing
+   file, unparsable content, another week, or any other status counts
+   as not completed, so an off-schedule run can never re-send the same
+   week's wrap.
 
 3. **Research Monday through Friday of the current week** with
    `websearch` plus `webfetch` on reliable sources: Yahoo Finance,
@@ -129,7 +131,12 @@ Sending happens only through the Gmail MCP server's `send_message` tool.
    directory if it does not exist:
 
    ```json
-   { "last_completed": "<TODAY>" }
+   {
+     "date": "<TODAY>",
+     "weekStart": "<MONDAY>",
+     "status": "completed",
+     "updatedAt": "<ISO 8601 ET now>"
+   }
    ```
 
    Write it only after step 5 succeeded. If anything failed, leave the

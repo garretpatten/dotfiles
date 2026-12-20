@@ -48,42 +48,30 @@ other event).
    00:00 ET to the following Monday 00:00 ET.
 
 2. **Completion check first.** Read
-   `$HOME/.local/state/week-ahead/run-state.json`. If it holds
-   `{"week_start": "<MONDAY>", "status": "sent"}` for this MONDAY, stop
-   silently — never send a second preview for the same week. If the
-   file is missing, unparsable, holds another week, or any other
-   status, continue straight into the steps below in this same run. A
-   run whose prompt contains the word "test" skips this check and the
-   state write entirely (step 8) and prefixes the subject with `[Test]`.
+   `$HOME/.local/state/week-ahead/run-state.json`. If it holds this
+   MONDAY in `weekStart` with `status` `completed`, stop silently —
+   never send a second preview for the same week. A missing file,
+   unparsable content, another week, or any other status counts as not
+   completed: continue straight into the steps below in this same run.
+   A run whose prompt contains the standalone token `[test]` skips
+   this check and the state write entirely (step 7) and prefixes the
+   subject with `[Test]`.
 
-3. **Gather every section** (read-only everywhere; the state file in
-   step 7 is the only write):
-   - **Calendar** (Calendar MCP server, read-only): the full window
-     from Garret's own calendars — Personal (`garret.patten@gmail.com`),
-     Family (`family02816388586277556714@group.calendar.google.com`), and
-     Work (`664db7d7a21593f320238c5cb35af170866796e1cbbd2ae3becc058e9322706a@group.calendar.google.com`)
-     — plus the subscribed **Liturgical**, **US Holidays**, and, if one
-     exists, **Birthdays** calendars (resolve their IDs by name with
-     `list_calendars`). Also resolve the subscribed team calendars —
-     **New York Giants** (NFL), **New Jersey Devils** (NHL), and the
-     imported Boston College men's hockey schedule calendar (summary
-     ending "Men's Hockey Schedule - bceagles.com") — and read each for
-     games in the window. USMNT soccer has no subscribed calendar: use
-     `websearch` to check whether the United States men's national team
-     plays in the window. A game is a Calendar item; tag it `[NFL]`,
-     `[NHL]`, `[NCAA]`, or `[USMNT]` with opponent and time. No text
-     query; include timed and all-day events; follow pagination until
-     the window is complete — never
-     guess past a truncated page. Split events into all-day and timed,
-     group by day (a multi-day event is listed on each day it covers,
-     marked "continues" after the first), sort all-day first, then by
-     start time. Google Tasks items can show up in calendar results:
-     exclude them here (event type "task"/"fromTasks", a
-     tasks.google.com link, or a title matching an open item from his
-     Google Tasks lists) — tasks belong only in the Tasks section.
-     If the Calendar MCP fails (for example an auth error), write
-     "Calendar unavailable (needs re-authorization)" in the Calendar
-     section and still send if the other sections worked.
+3. **Gather every section.** First load the shared gathering spec —
+   `$(cat "$HOME/.dotfiles_path" 2>/dev/null ||
+echo "$HOME/Projects/dotfiles")/config/opencode/references/brief-gathering.md`
+   — and follow it exactly: it holds the calendar IDs, the
+   team-calendar and USMNT rules, the task-exclusion and Tasks-list
+   rules, the weather source, the email format, and the Calendar/Tasks
+   failure policy both brief skills share. Read-only everywhere; the
+   state file in step 7 is the only write.
+   - **Calendar** (per the shared spec): the full Monday-to-Sunday
+     window from every calendar the spec lists, plus the subscribed
+     **Birthdays** calendar if one exists. Split events into all-day
+     and timed, group by day (a multi-day event is listed on each day
+     it covers, marked "continues" after the first), sort all-day
+     first, then by start time. A Calendar failure follows the shared
+     failure policy.
    - **US holidays**: from the US Holidays calendar, days in the week
      only, shown as listed on the calendar.
    - **Birthdays and anniversaries**: only what is on the calendars —
@@ -107,25 +95,16 @@ other event).
      unless they set an obligation. If the cross-check fails, say the
      liturgical cross-check was unavailable and rely only on the
      Liturgical calendar; never fill the gap from memory.
-   - **Google Tasks** (Tasks MCP server, read-only): use
-     `list_task_lists` to resolve the **Tasks** and **Systems** lists
-     and `list_tasks` (uncompleted) on each. Due dates are date-only
-     (a UTC-midnight due date means that calendar day). **Overdue** =
-     due before MONDAY, which includes anything due today (Sunday)
-     that is still open; then **Due this week**, grouped by day
-     Monday through Sunday. Items with no due date are left out
-     entirely. Each line is marked `[Tasks]` or `[Systems]` with the
-     title, due date, and a 24-hour time when the task has one.
-     Tasks without a due date are omitted, not counted. If the MCP
-     call fails with an auth error, write "Google Tasks unavailable
-     (needs re-authorization)" in that section.
-   - **Weather** for Milton, GA 30004: the week's outlook, with the
-     National Weather Service forecast as the preferred source
-     (`websearch`/`webfetch`): the temperature range for the week,
-     rain or other precipitation days with chances, any notably hot,
-     cold, or windy day, and active alerts. Units: °F. If it fails,
-     the section says the weather was unavailable; never fill the gap
-     from memory.
+   - **Google Tasks** (per the shared spec): **Overdue** = due before
+     MONDAY, which includes anything due today (Sunday) that is still
+     open; then **Due this week**, grouped by day Monday through
+     Sunday. Items with no due date are left out entirely, not counted.
+     A Tasks failure follows the shared failure policy.
+   - **Weather** for Milton, GA 30004 (per the shared spec): the
+     week's outlook — the temperature range for the week, rain or
+     other precipitation days with chances, any notably hot, cold, or
+     windy day, and active alerts. If it fails, the section says the
+     weather was unavailable.
 
    No Notion, GitHub, vault reads, Sale Watch data, markets, or news.
 
@@ -159,14 +138,10 @@ other event).
       and anniversaries appear on their day, prefixed "Birthday:" or
       "Anniversary:". Empty days collapse into one line ("Tue, Thu:
       nothing scheduled").
-   3. **Tasks** — Overdue, then Due this week by day. Nesting is
-      required: task items sit inside their subsection, never as
-      sibling bullets of the subsection labels. In HTML, one outer
-      `<ul>` whose `<li>` items are the subsection labels, each with
-      its own nested `<ul>` of task `<li>` items inside that same
-      `<li>`. In the plain-text body, put the subsection label on its
-      own line and indent each task under it with two spaces and a
-      dash.
+   3. **Tasks** — Overdue, then Due this week by day. Nesting follows
+      the shared spec: task items sit inside their subsection, never
+      as sibling bullets of the subsection labels, with the exact HTML
+      and plain-text forms the spec shows.
    4. **Weather — Milton, GA**
    5. **Heads-up** — the busiest-day and prep notes.
 
@@ -195,12 +170,17 @@ other event).
    send fails, do not loop: leave the state unmarked so the retry
    tries again, and say so in the report.
 
-7. **Mark the week sent**: after a successful send, write exactly the
-   following JSON to `$HOME/.local/state/week-ahead/run-state.json`,
+7. **Mark the week complete**: after a successful send, write exactly
+   the following JSON to `$HOME/.local/state/week-ahead/run-state.json`,
    creating the directory if it does not exist:
 
    ```json
-   { "date": "<TODAY>", "week_start": "<MONDAY>", "status": "sent" }
+   {
+     "date": "<TODAY>",
+     "weekStart": "<MONDAY>",
+     "status": "completed",
+     "updatedAt": "<ISO 8601 ET now>"
+   }
    ```
 
    Write it only after the send succeeded. If anything failed, leave
@@ -210,21 +190,25 @@ other event).
 8. **Report.** On success, the run report confirms only that one email
    was sent to `garret.patten@proton.me` and names the subject used —
    never paste the full body. Mention any source that was unavailable.
-   On the last scheduled fire (the routine fires at 18:00 and 20:00
-   ET; this is the second or later attempt) that still cannot send,
-   write one clear failure message saying what failed and what is
-   needed to fix it.
+   When the run prompt marks this as the final scheduled fire of the
+   day and it still cannot send, write one clear failure message
+   saying what failed and what is needed to fix it.
 
 ## Failure handling
 
-- **Calendar MCP fails** (for example an auth error): write "Calendar
-  unavailable (needs re-authorization)" in the Calendar section and
-  still send if Tasks worked. Same for Tasks, using "Google Tasks
-  unavailable (needs re-authorization)".
+- **Calendar or Tasks fails** (for example an auth error): follow the
+  shared failure policy — hold on any fire whose prompt does not say
+  it is the final scheduled fire of the day (send nothing, write no
+  state, say so in the run report; the retry re-gathers the whole
+  week), and on the final scheduled fire send anyway with the
+  affected section reading exactly "Calendar unavailable (needs
+  re-authorization)" or "Google Tasks unavailable (needs
+  re-authorization)".
 - **Both Calendar and Tasks fail:** do not send an empty preview.
-  Leave the state unmarked so the 20:00 retry tries again; if that
-  also fails, the run report says what is needed. The Automation
-  Health watchdog reports the missed Sunday on Monday morning.
+  Leave the state unmarked so the retry tries again; on the final
+  fire write one clear failure message saying what is needed. The
+  Automation Health watchdog reports the missed Sunday on Monday
+  morning.
 - **Liturgical cross-check or weather fails:** that section says it is
   unavailable and the rest is sent. Never fill the gap from memory.
 - **Gmail MCP fails:** no loop, state unmarked, the retry tries once

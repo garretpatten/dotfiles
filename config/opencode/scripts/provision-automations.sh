@@ -2,7 +2,7 @@
 # Recreate the scheduled automations in the OpenCode service database.
 # The automations live outside this repo (the service's own database), so
 # a rebuilt server starts with none until they are created again. This
-# script is idempotent: it creates the thirteen scheduled runs when
+# script is idempotent: it creates the fourteen scheduled runs when
 # missing and replaces same-named entries whose schedule or command
 # drifted. Requires the OpenCode background service up (`opencode service
 # status`); schedules and behavior are documented in
@@ -43,6 +43,7 @@ spec=(
   "GitHub Fixer daily fixes|0 8,10,12 * * *|America/New_York|run-github-fixer.sh"
   "Gmail Manager recruiter sweep|0 8,9,10 * * 1-5|America/New_York|run-gmail-recruiter-sweep.sh"
   "Gmail Manager cleanup|30 8,9,10 * * 5|America/New_York|run-gmail-cleanup.sh"
+  "Automation Health test|0 15 15 * *|America/New_York|run-automation-health-test.sh"
 )
 
 existing="$(opencode api experimental.automation.list \

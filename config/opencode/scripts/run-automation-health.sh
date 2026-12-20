@@ -2,17 +2,21 @@
 # Automation Health daily runner — runs the deterministic checker and, only
 # when it reports something notify-worthy, invokes the automation-health
 # skill headlessly to send the alert email. Lives in this repo; the OpenCode
-# automation references it through ~/.dotfiles_path. Scheduled daily at
-# 11:00 and 13:00 America/New_York; the checker's --guard makes the later
-# fire a fast no-op after a completed day.
+# automation references it through ~/.dotfiles_path. The checker's --guard
+# makes a later fire a fast no-op after a completed day.
 #
-# AUTOMATION_HEALTH_TEST=1 sends the canned [Test] alert through the real
-# Gmail MCP path without touching the real state or alert memory.
+# AUTOMATION_HEALTH_TEST=1 (set by run-automation-health-test.sh,
+# scheduled monthly) sends the canned [Test] alert through the real
+# Gmail MCP path without touching the real state or alert memory: the
+# checker honors the env var in every invocation, so the guard is
+# skipped and the report, send, and mark-sent all work against the
+# isolated test state root.
 set -euo pipefail
 
 state_dir="$HOME/.local/state/automation-health"
 log_file="$state_dir/run.log"
-dotfiles_dir="$(cat "$HOME/.dotfiles_path" 2>/dev/null || echo "$HOME/Projects/dotfiles")"
+dotfiles_dir="$(cat "$HOME/.dotfiles_path" 2>/dev/null || true)"
+[[ -n "$dotfiles_dir" ]] || dotfiles_dir="$HOME/Projects/dotfiles"
 checker="$dotfiles_dir/config/opencode/scripts/automation-health-check.sh"
 
 # Prefer PATH; fall back to the standard install location for minimal
@@ -45,9 +49,14 @@ printf '\n[%s] Automation Health run starting\n' \
 test_mode=0
 [[ "${AUTOMATION_HEALTH_TEST:-}" == "1" ]] && test_mode=1
 
-# Guard: exit 2 means today is already completed.
+# Guard: exit 2 means today is already completed. A test run skips the
+# guard entirely — it works against the isolated test state root, and
+# exporting the env var makes every later checker invocation (the
+# model's --print-email and --mark-sent) stay there too.
 guard_rc=0
-"$checker" --guard >>"$log_file" 2>&1 || guard_rc=$?
+if [[ "$test_mode" != "1" ]]; then
+  "$checker" --guard >>"$log_file" 2>&1 || guard_rc=$?
+fi
 if [[ "$guard_rc" == "2" ]]; then
   printf '[%s] Automation Health run finished (status 0): already completed today\n' \
     "$(TZ='America/New_York' date '+%F %T %z')" >>"$log_file"
@@ -55,6 +64,8 @@ if [[ "$guard_rc" == "2" ]]; then
 fi
 if [[ "$guard_rc" != "0" ]]; then
   printf '[%s] Automation Health guard failed (status %s)\n' \
+    "$(TZ='America/New_York' date '+%F %T %z')" "$guard_rc" >>"$log_file"
+  printf '[%s] Automation Health run finished (status %s)\n' \
     "$(TZ='America/New_York' date '+%F %T %z')" "$guard_rc" >>"$log_file"
   exit "$guard_rc"
 fi
@@ -74,15 +85,19 @@ if [[ "$check_rc" == "10" ]]; then
   # Hard cap: a wedged alert run must die so the flock releases and the
   # day's later fire can retry; the watchdog only alerts, it never kills.
   run_timeout=1800
-  timeout --kill-after=2m "$run_timeout" opencode run --auto --model opencode-go/glm-5.3-flash \
+  set +e
+  timeout --kill-after=2m "$run_timeout" opencode run --auto \
+    --model opencode-go/glm-5.3-flash \
     "@automation-health Send today's Automation Health alert. Helper: $checker" \
-    2>&1 | tee -a "$log_file" || status=$?
+    2>&1 | tee -a "$log_file"
+  status=("${PIPESTATUS[@]}")
+  set -e
 elif [[ "$check_rc" != "0" ]]; then
   # The checker itself crashed; record it and let the state stay started
   # for the retry (handled below on the last fire).
   printf '[%s] Automation Health check crashed (status %s)\n' \
     "$(TZ='America/New_York' date '+%F %T %z')" "$check_rc" >>"$log_file"
-  status="$check_rc"
+  status=("$check_rc")
 else
   # Healthy (or the all-clear was queued): the checker logged the outcome.
   printf '[%s] Automation Health checks clean\n' \
@@ -104,5 +119,5 @@ if [[ "$day_status" != "completed" && "$attempts" -ge 2 && "$test_mode" != "1" ]
 fi
 
 printf '[%s] Automation Health run finished (status %s)\n' \
-  "$(TZ='America/New_York' date '+%F %T %z')" "$status" >>"$log_file"
-exit "$status"
+  "$(TZ='America/New_York' date '+%F %T %z')" "${status[0]:-0}" >>"$log_file"
+exit "${status[0]:-0}"

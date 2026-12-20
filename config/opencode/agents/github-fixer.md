@@ -80,19 +80,17 @@ general GitHub fixing.
 
 ## Daily Fixes (daily)
 
-An automation fires daily around 8:00 AM ET with retries around 10:00
-AM and 12:00 PM (each give or take about 15 minutes). Scheduled runs
-are unattended (`--auto`), so nothing here may depend on asking. Follow
-these fixed steps:
+A scheduled runner fires this routine daily (the schedule lives in the
+runner spec, not here). Scheduled runs are unattended (`--auto`), so
+nothing here may depend on asking. Follow these fixed steps:
 
 1. **Gate on the state file**
    /home/garret/.local/state/github-fixer/run-state.json. It holds one
-   record for the most recent scheduled day:
-   `{"lastScheduledRun": "<YYYY-MM-DD>", "status": "completed", "at":
-"<ISO timestamp>", "notes": "..."}` (with `status: "failed"` and
-   `lastError` when a run failed). If the file shows today's run
-   already `completed`, stop silently: no state write, no report. This
-   is the only silent stop.
+   record for the most recent scheduled day, in the canonical shape:
+   `{"date": "<YYYY-MM-DD>", "status": "completed" | "failed",
+"lastError": "...", "updatedAt": "...", "notes": "..."}`. If the file
+   shows today's run already `completed`, stop silently: no state
+   write, no report. This is the only silent stop.
 2. **Collect.** List open issues across Garret's repos (GitHub user
    garretpatten) that came from security or quality alerts — the
    GitHub Security Issues automation files them. Skip any that already
@@ -108,16 +106,19 @@ these fixed steps:
    pick (up to 3 picks when more than 25 issues are open). For each
    option: repo, issue title and link, severity, why it ranks there,
    and the fix you would make. Open no PR on your own.
-5. **Record the outcome.** Rewrite the state file for today's date
-   with `status` `completed` or `failed` (plus `lastError` and `notes`
-   on failure), and append the same record as one JSON line to
+5. **Record the outcome.** Rewrite the state file for today's date in
+   the canonical shape — `status` `completed`, or `failed` with
+   `lastError` — stamping `updatedAt` and keeping `notes`, and append
+   the same record as one JSON line to
    /home/garret/.local/state/github-fixer/history.jsonl. Every run
    that passes the gate must record one of the two.
-6. **Failure alert.** If today is still not `completed` and the
-   current time in America/New_York is at or after 12:00 PM, send
-   Garret a phone push (`notify_phone`, title `GitHub Fixer`) with
-   what failed or is pending; if the push fails, the state file and
-   report carry the same information.
+6. **Failure alert.** When the run prompt says this is the final
+   scheduled fire and the day cannot be completed, send Garret a phone
+   push (`notify_phone`, title `GitHub Fixer`) with
+   what failed or is pending. If the push itself fails, record `phone
+push failed` in the state file's `lastError` and mention it in the
+   report; the state file and report carry the same information either
+   way.
 
 ## After Garret picks (attended chat)
 

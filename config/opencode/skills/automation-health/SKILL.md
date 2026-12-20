@@ -62,7 +62,10 @@ Health`. The body is plain text with intentional short line breaks
    `PENDING-ALERT.txt`, and marks the day `completed` with outcome
    `alerted`. If the send fails, do NOT run `--mark-sent`; report the
    failure once and stop — the runner's retry and fallback handle the
-   rest. Never loop or re-try the send yourself.
+   rest. Never loop or re-try the send yourself. If the send succeeded
+   but `--mark-sent` itself fails, say so in one line and stop — the
+   email already went out, the runner's retry and fallback handle the
+   state, and never send a second message.
 
 5. **Report.** End with one short line: whether the alert was sent (and
    to whom), the finding counts from the report, or the reason nothing

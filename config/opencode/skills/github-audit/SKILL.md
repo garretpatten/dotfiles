@@ -54,7 +54,7 @@ Load and follow the markdown files in `garretpatten/github-standards` (README.md
 2. **Run-state check — do this first, every run.** Read
    `$HOME/.local/state/github-audit/run-state.json`. It holds
    `{"date": "<YYYY-MM-DD in America/New_York>", "status": "started" |
-"completed", "attempts": N, "lastError": "...", "updatedAt": "..."}`.
+"completed" | "failed", "attempts": N, "lastError": "...", "updatedAt": "..."}`.
    If `date` equals `TODAY` and `status` is `completed`, this run already
    finished: output only the single line "GitHub Standards Audit: this
    run already completed; nothing to do." and stop — touch nothing.
@@ -70,8 +70,11 @@ Load and follow the markdown files in `garretpatten/github-standards` (README.md
    it to any file. If `GH_TOKEN` is unset or empty, do not fall back to
    any other credential for issue work: output one clear line naming
    what needs fixing (for example "GitHub Standards Audit: GH_TOKEN is
-   not set; no audit ran."), treat that as the run's access problem,
-   complete per step 11, and stop. The GitHub MCP connector may be used
+   not set; no audit ran."), record the access problem in the state
+   file's `lastError`, leave `status` = `started` so the next fire
+   retries, and stop — a transient access problem must never cancel the
+   month, and only step 11's final-attempt rule closes it. The GitHub
+   MCP connector may be used
    for reads only — never create, edit, or close issues through it;
    issue work happens with `gh` only.
 
@@ -170,19 +173,19 @@ Load and follow the markdown files in `garretpatten/github-standards` (README.md
     (The scheduled runner captures this output in
     `~/.local/state/github-audit/run.log`.) Only after writing that
     report, write `status` = `completed` to the state file from step 2.
-    A token/access problem that you fully reported still counts as
-    completed. If no issues were filed and there was no access problem,
+    An access problem that you fully reported leaves `status` =
+    `started` with the problem in `lastError`, so the next fire
+    retries. If no issues were filed and there was no access problem,
     write only a one-line summary (repos scanned, no findings) and then
     write `status` = `completed`.
 
 11. **If the run can't finish** (an error, timeout, or the report
     couldn't be built), record the failure in `lastError` and leave
     `status` = `started` so the next fire retries; write no failure
-    report unless this is the last retry. This routine fires twice on
-    the first of each month (about 06:00 and 08:00 ET); if `attempts`
+    report unless this is the last retry. If `attempts`
     is 2 or more and it still can't finish, write one clear failure
     message saying what failed and what's needed to fix it, then set
-    `status` = `completed` with `lastError` kept so nothing else fires
+    `status` = `failed` with `lastError` kept so nothing else fires
     this month. Never write a report about a retry that succeeded
     beyond the normal report.
 

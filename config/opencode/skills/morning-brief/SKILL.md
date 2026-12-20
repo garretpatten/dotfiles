@@ -35,50 +35,31 @@ yet sent" is a failed run.
 
 2. **Completion check first.** Read
    `$HOME/.local/state/morning-brief/run-state.json`. If it holds
-   `{"date": "<TODAY>", "status": "sent"}` for today's ET date, stop
-   silently — never send a second brief on the same day. If it does not
-   show today as sent (missing, unparsable, older date, or a different
-   status), continue straight into the steps below in this same run.
+   today's ET date in `date` with `status` `completed`, stop silently —
+   never send a second brief on the same day. A missing file, unparsable
+   content, an older date, or any other status counts as not completed:
+   continue straight into the steps below in this same run.
 
-3. **Gather every section.** Read-only everywhere: never create, update,
-   or delete anything anywhere (the state file in step 6 is the only
-   write). Never invent events, tasks, saints, sales, or news. If a
-   source returns nothing, write "None."
-   - **Calendar** (Calendar MCP server, read-only): today's events from
-     00:00 ET today to 00:00 ET next day (offsets included, no text
-     query) on Garret's own calendars — Personal (`garret.patten@gmail.com`),
-     Family (`family02816388586277556714@group.calendar.google.com`), and
-     Work (`664db7d7a21593f320238c5cb35af170866796e1cbbd2ae3becc058e9322706a@group.calendar.google.com`)
-     — including timed and all-day events. Use `list_calendars` to
-     resolve the subscribed **Liturgical** and **US Holidays** calendar
-     IDs, note any US holiday and the day's feast or liturgical
-     observance, and name the liturgical day for the Today line.
-     Also use `list_calendars` to resolve the subscribed team
-     calendars — **New York Giants** (NFL), **New Jersey Devils**
-     (NHL), and the imported Boston College men's hockey schedule
-     calendar (summary ending "Men's Hockey Schedule - bceagles.com")
-     — and read each for a game today. USMNT soccer has no subscribed
-     calendar: use `websearch` to check whether the United States
-     men's national team plays today. A game is a Calendar item; tag
-     it `[NFL]`, `[NHL]`, `[NCAA]`, or `[USMNT]` with opponent and
-     time.
-     Google Tasks items can show up in calendar results: exclude
-     anything that is a task (event type "task"/"fromTasks", a
-     tasks.google.com link, or a title matching an open item from his
-     Google Tasks lists). Tasks belong only in the Tasks section, never
-     in Calendar. If the Calendar MCP fails with an auth or availability
-     error, follow the failure rules below: hold the send on the 06:00
-     fire, mark the section unavailable on the 08:00 fire.
-   - **Google Tasks** (Tasks MCP server, read-only): use
-     `list_task_lists` to resolve the **Tasks** and **Systems** lists and
-     `list_tasks` (uncompleted) on each. Due dates are date-only (a
-     UTC-midnight due date means that calendar day). Collect open tasks
-     that are overdue (due before today) or due today; ignore anything
-     due later. If the MCP call fails with an auth or availability
-     error, follow the failure rules below: hold the send on the 06:00
-     fire, mark the section unavailable on the 08:00 fire.
-   - **Weather** for Milton, GA 30004: today's conditions, high and
-     low, precipitation chance, and any alerts (`websearch`/`webfetch`).
+3. **Gather every section.** First load the shared gathering spec —
+   `$(cat "$HOME/.dotfiles_path" 2>/dev/null ||
+echo "$HOME/Projects/dotfiles")/config/opencode/references/brief-gathering.md`
+   — and follow it exactly: it holds the calendar IDs, the
+   team-calendar and USMNT rules, the task-exclusion and Tasks-list
+   rules, the weather source, the email format, and the Calendar/Tasks
+   failure policy both brief skills share. Read-only everywhere: never
+   create, update, or delete anything anywhere (the state file in step 6
+   is the only write). Never invent events, tasks, saints, sales, or
+   news. If a source returns nothing, write "None."
+   - **Calendar** (per the shared spec): today's events from 00:00 ET
+     today to 00:00 ET next day on every calendar the spec lists,
+     including followed-team games today. Note any US holiday and the
+     day's feast or liturgical observance, and name the liturgical day
+     for the Today line.
+   - **Google Tasks** (per the shared spec): open tasks that are
+     overdue (due before today) or due today; ignore anything due
+     later.
+   - **Weather** for Milton, GA 30004 (per the shared spec): today's
+     conditions, high and low, precipitation chance, and any alerts.
    - **Today's Saint**: determine whether today has a proper observance
      on the General Roman Calendar of the Roman Catholic Church (Latin
      Rite, ordinary form): a solemnity, feast, obligatory memorial, or
@@ -133,33 +114,10 @@ yet sent" is a failed run.
       overdue (omit it entirely otherwise), then "Due today" (write
       "None." if empty). Mark each line `[Tasks]` or `[Systems]`; if a
       task has a time, show it in 24-hour format. No upcoming or
-      next-days tasks. Nesting is required: task items sit inside their
-      subsection, never as sibling bullets of the subsection labels. In
-      HTML, one outer `<ul>` whose `<li>` items are the subsection
-      labels, each with its own nested `<ul>` of task `<li>` items
-      inside that same `<li>`:
-
-      ```html
-      <ul>
-        <li>
-          Overdue:
-          <ul>
-            <li>[Systems] Example task (due 11-29)</li>
-          </ul>
-        </li>
-        <li>
-          Due today:
-          <ul>
-            <li>[Tasks] Example task</li>
-          </ul>
-        </li>
-      </ul>
-      ```
-
-      If "Due today" is empty, write `<li>Due today: None.</li>` with no
-      nested list. In the plain-text body, put the subsection label on
-      its own line ("Overdue:", "Due today:") and indent each task under
-      it with two spaces and a dash (" - [Systems] Example task").
+      next-days tasks. Nesting follows the shared spec: task items sit
+      inside their subsection, never as sibling bullets of the
+      subsection labels, with the exact HTML and plain-text forms the
+      spec shows (including the empty "Due today: None." case).
 
    4. **Weather — Milton, GA**
    5. **Today's Saint** (only when a proper observance was found) —
@@ -210,12 +168,12 @@ yet sent" is a failed run.
    loop: leave the state unmarked so the next retry tries again, and say
    so in the report.
 
-6. **Mark the day sent**: after a successful send, write exactly the
+6. **Mark the day complete**: after a successful send, write exactly the
    following JSON to `$HOME/.local/state/morning-brief/run-state.json`,
    creating the directory if it does not exist:
 
    ```json
-   { "date": "<TODAY>", "status": "sent" }
+   { "date": "<TODAY>", "status": "completed", "updatedAt": "<ISO 8601 ET now>" }
    ```
 
    Write it only after the send succeeded. If anything failed, leave
@@ -225,24 +183,24 @@ yet sent" is a failed run.
 7. **Report.** On success, the run report confirms only that one email
    was sent to `garret.patten@proton.me` and names the subject used —
    never paste the full body. Mention the run report separately if
-   Calendar or Google Tasks was unavailable. On the last scheduled fire
-   of the day (the routine fires at 06:00 and 08:00 ET; this is the
-   second attempt) that still cannot send, write one clear failure
-   message saying what failed and what is needed to fix it.
+   Calendar or Google Tasks was unavailable. When the run prompt marks
+   this as the final scheduled fire of the day and it still cannot
+   send, write one clear failure message saying what failed and what is
+   needed to fix it.
 
 ## Failure handling
 
 - **Calendar or Tasks fails with an auth or availability error** (a
-  re-authorization error, or the server answering nothing): judge by the
-  current ET time. Before 08:00 — the 06:00 main fire — do not send and
-  do not write the state: say so in the run report and stop, leaving the
-  08:00 retry to gather a complete brief. At 08:00 — the last fire —
-  send the brief with the affected section reading exactly "Calendar
-  unavailable (needs re-authorization)" or "Google Tasks unavailable
-  (needs re-authorization)".
-- The day is marked sent only after a brief actually goes out under
-  these rules; a withheld brief leaves the state untouched so the next
-  fire re-runs the whole job.
+  re-authorization error, or the server answering nothing): follow the
+  shared failure policy — hold on any fire whose prompt does not say it
+  is the final scheduled fire of the day (send nothing, write no state,
+  say so in the run report; the retry re-gathers a complete brief),
+  and on the final scheduled fire send anyway with the affected section
+  reading exactly "Calendar unavailable (needs re-authorization)" or
+  "Google Tasks unavailable (needs re-authorization)".
+- The day is marked complete only after a brief actually goes out
+  under these rules; a withheld brief leaves the state untouched so the
+  next fire re-runs the whole job.
 - **Gmail send fails:** never loop; leave the day unmarked so the next
   retry tries again, and say so in the report.
 

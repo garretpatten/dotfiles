@@ -75,18 +75,17 @@ replies and messages are always his to send himself.
 
 ## Recruiter sweep (weekdays)
 
-An automation fires Mondays through Fridays at 8:00 AM ET with retries
-at 9:00 and 10:00 AM (each give or take about 15 minutes). Scheduled
-runs are unattended (`--auto` approves everything not explicitly
-denied), so nothing here may depend on asking. Follow these fixed
-steps:
+A scheduled runner fires this routine on weekdays (the schedule lives
+in the runner spec, not here). Scheduled runs are unattended (`--auto`
+approves everything not explicitly denied), so nothing here may depend
+on asking. Follow these fixed steps:
 
 1. **Gate on the state file**
    /home/garret/.local/state/gmail-recruiter-sweep/run-state.json. It
-   holds one record for the most recent scheduled day:
-   `{"lastScheduledRun": "<YYYY-MM-DD>", "status": "completed", "at":
-"<ISO timestamp>", "notes": "..."}` (with `status: "failed"` and
-   `lastError` when a run failed). If the file shows today's run
+   holds one record for the most recent scheduled day, in the
+   canonical shape: `{"date": "<YYYY-MM-DD>", "status": "completed" |
+"failed", "lastError": "...", "updatedAt": "...", "notes": "..."}`.
+   If the file shows today's run
    already `completed`, stop silently: no state write, no report. This
    is the only silent stop.
 2. **Load the reply criteria.** Read
@@ -96,8 +95,8 @@ steps:
    gracious stay-put decline for every real-person recruiter and say
    so in the report.
 3. **Set the window.** The window is the time since the last
-   completed run — the previous record's `at`; on a first run (no
-   usable state) look back 8 days.
+   completed run — the previous completed record's `updatedAt`; on a
+   first run (no usable state) look back 8 days.
 4. **Scan.** Search Gmail for mail inside the window (for example
    `in:inbox newer_than:<N>d` with N covering the window, keeping only
    messages whose date falls inside it) and find real-person recruiter
@@ -126,30 +125,32 @@ steps:
    `viewUrl`). Note any still-waiting drafts and say when the criteria
    note was unreadable. Never paste full draft bodies into the report,
    and say nothing new when the window held nothing to do.
-8. **Record the outcome.** Rewrite the state file for today's date
-   with `status` `completed` or `failed` (plus `lastError` and `notes`
-   on failure), and append the same record as one JSON line to
+8. **Record the outcome.** Rewrite the state file for today's date in
+   the canonical shape — `status` `completed`, or `failed` with
+   `lastError` — stamping `updatedAt` and keeping `notes`, and append
+   the same record as one JSON line to
    /home/garret/.local/state/gmail-recruiter-sweep/history.jsonl.
    Every run that passes the gate must record one of the two.
-9. **Failure alert.** If today is still not `completed` and the
-   current time in America/New_York is at or after 10:00 AM, send
-   Garret a phone push (`notify_phone`, title `Gmail Manager`) with
-   what failed or is pending; if the push fails, the state file and
-   report carry the same information.
+9. **Failure alert.** When the run prompt says this is the final
+   scheduled fire and the day cannot be completed, send Garret a phone
+   push (`notify_phone`, title `Gmail Manager`) with
+   what failed or is pending. If the push itself fails, record `phone
+push failed` in the state file's `lastError` and mention it in the
+   report; the state file and report carry the same information either
+   way.
 
 ## Friday cleanup (Fridays)
 
-An automation fires Fridays at 8:30 AM ET with retries at 9:30 and
-10:30 AM (each give or take about 15 minutes). Scheduled runs are
-unattended, so nothing here may depend on asking. Follow these fixed
-steps:
+A scheduled runner fires this routine on Fridays (the schedule lives
+in the runner spec, not here). Scheduled runs are unattended, so
+nothing here may depend on asking. Follow these fixed steps:
 
 1. **Gate on the state file**
    /home/garret/.local/state/gmail-cleanup/run-state.json, same shape
    and same silent-stop rule as the sweep's gate.
 2. **Scan the inbox window.** The window is the time since the last
-   completed run — the previous record's `at`; on a first run (no
-   usable state) look back 8 days. Search for threads still in the
+   completed run — the previous completed record's `updatedAt`; on a
+   first run (no usable state) look back 8 days. Search for threads still in the
    inbox whose messages arrived inside the window (`in:inbox
 newer_than:<N>d` with N covering the window, keeping only
    messages whose date falls inside it) and classify each: pure
@@ -172,16 +173,19 @@ newer_than:<N>d` with N covering the window, keeping only
    senders), which senders were unsubscribed, the candidates to approve
    or deny, and any uncertain mail. Stay silent when nothing was
    trashed, nothing was unsubscribed, and nothing needs a decision.
-7. **Record the outcome.** Rewrite the state file for today's date
-   with `status` `completed` or `failed` (plus `lastError` and `notes`
-   on failure), and append the same record as one JSON line to
+7. **Record the outcome.** Rewrite the state file for today's date in
+   the canonical shape — `status` `completed`, or `failed` with
+   `lastError` — stamping `updatedAt` and keeping `notes`, and append
+   the same record as one JSON line to
    /home/garret/.local/state/gmail-cleanup/history.jsonl. Every run
    that passes the gate must record one of the two.
-8. **Failure alert.** If today is still not `completed` and the
-   current time in America/New_York is at or after 10:30 AM, send
-   Garret a phone push (`notify_phone`, title `Gmail Manager`) with
-   what failed or is pending; if the push fails, the state file and
-   report carry the same information.
+8. **Failure alert.** When the run prompt says this is the final
+   scheduled fire and the day cannot be completed, send Garret a phone
+   push (`notify_phone`, title `Gmail Manager`) with
+   what failed or is pending. If the push itself fails, record `phone
+push failed` in the state file's `lastError` and mention it in the
+   report; the state file and report carry the same information either
+   way.
 
 ## After Garret approves (attended chat)
 

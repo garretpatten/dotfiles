@@ -40,7 +40,7 @@ counts, and the sources.
    directory if needed), keeping every other field, with:
 
    ```json
-   { "lastScheduledRun": "<TODAY>", "status": "started", "completedAt": null }
+   { "date": "<TODAY>", "status": "started", "completedAt": null }
    ```
 
    `lastDigestCompletedAt` stays exactly as it is — it defines the window
@@ -52,8 +52,8 @@ counts, and the sources.
 
 5. **Read the no-repeat log** at
    `$HOME/Notes/Computers/AI/Agents/Personal Reporter/reported.md`. Skip
-   anything already logged as REPORTED or ALERTED unless there is a
-   materially new development; entries marked HELD show why an item was
+   anything already logged as REPORTED unless there is a materially new
+   development; entries marked HELD show why an item was
    previously judged not worth sending — honor those reasons.
 
 6. **Research** with `websearch` and `webfetch` (no X connector; x.com
@@ -143,10 +143,11 @@ counts, and the sources.
     Write the completion state whether a digest was sent (after its
     REPORTED lines) or the day confirmed as nothing-new (no REPORTED
     lines to add) — both are complete days. If any step failed and the
-    run cannot finish, instead set `status` to `failed` (keeping
-    `lastDigestCompletedAt` unchanged), leave the digest items unlogged,
-    send nothing, and report the failure; the scheduled 9 PM retry
-    rebuilds the same digest and handles it.
+    run cannot finish, instead set `status` to `failed` with `lastError`
+    naming what failed (keeping `lastDigestCompletedAt` unchanged),
+    leave the digest items unlogged, send nothing, and report the
+    failure; the scheduled retry rebuilds the same digest and handles
+    it.
 
 13. **Report briefly.** End with a short summary: whether an email was
     sent (or nothing was new), the subject line, items per area, log
@@ -160,12 +161,12 @@ counts, and the sources.
   only from the connected Gmail account, only through the Gmail MCP
   server. Nothing-new days send nothing at all.
 - REPORTED log lines are written only after a successful send. A failed
-  send leaves the digest items unlogged and the day uncompleted, so the
-  9 PM retry rebuilds and sends the same digest.
+  send leaves the digest items unlogged and the day uncompleted, so
+  the scheduled retry rebuilds and sends the same digest.
 - Edit no files other than the state file and reported.md. Never edit
   coverage.md from a run — Garret updates it himself.
 - Base every item on a page opened in this run; never invent scores,
   ratings, prices, or dates.
-- The 9 PM scheduled fire is the retry: a `started` or `failed` state
+- The later scheduled fire is the retry: a `started` or `failed` state
   re-runs the whole routine from step 4; only today's `completed` state
   short-circuits it.

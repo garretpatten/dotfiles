@@ -25,7 +25,7 @@ Account: `garretpatten`, all non-archived repositories, nothing else.
 2. **Run-state check — do this first, every run.** Read
    `$HOME/.local/state/github-security/run-state.json`. It holds
    `{"date": "<YYYY-MM-DD in America/New_York>", "status": "started" |
-"completed", "attempts": N, "lastError": "...", "updatedAt": "..."}`.
+"completed" | "failed", "attempts": N, "lastError": "...", "updatedAt": "..."}`.
    If `date` equals `TODAY` and `status` is `completed`, today's review
    already finished: output only the single line "GitHub Security Issues:
    today's review already completed; nothing to do." and stop — touch
@@ -41,10 +41,12 @@ Account: `garretpatten`, all non-archived repositories, nothing else.
    file. If `GH_TOKEN` is unset or empty, do not fall back to any other
    credential for issue work: open your output with a clear line naming
    what Garret needs to fix (for example "GitHub Security Issues: GH_TOKEN
-   is not set; no review ran."), treat that as the run's access problem,
-   complete per step 12, and stop. The GitHub MCP connector may be used
-   for reads only — never create or edit issues through it; issue work
-   happens with `gh` only.
+   is not set; no review ran."), record the access problem in the state
+   file's `lastError`, leave `status` = `started` so the next fire
+   retries, and stop — a transient access problem must never cancel the
+   day, and only step 13's final-attempt rule closes it. The GitHub MCP
+   connector may be used for reads only — never create or edit issues
+   through it; issue work happens with `gh` only.
 
 4. **List the repos:**
 
@@ -159,20 +161,20 @@ Account: `garretpatten`, all non-archived repositories, nothing else.
     resolved-alerts comment with its link, grouped by repo, plus any
     access problems. (The scheduled runner captures this output in
     `~/.local/state/github-security/run.log`.) Only after writing that
-    report, write `status` = `completed` to the state file from step 2. A
-    token/access problem that you fully reported still counts as
-    completed. If nothing was created, updated, or commented on and
-    there was no access problem, write no report at all (no all-clear
-    line) and just write `status` = `completed`.
+    report, write `status` = `completed` to the state file from step 2.
+    An access problem that you fully reported leaves `status` =
+    `started` with the problem in `lastError`, so the next fire
+    retries. If nothing was created, updated, or commented on and
+    there was no access problem, write no report at all (no
+    all-clear line) and just write `status` = `completed`.
 
 13. **If the run can't finish** (an error, timeout, or the report couldn't
     be built), record the failure in `lastError` and leave `status` =
     `started` so the next fire retries; write no failure report unless
-    this is the last retry. This routine fires three times each Monday
-    (about 05:00, 06:00, and 07:00 ET); if `attempts` is 3 or more and
+    this is the last retry. If `attempts` is 3 or more and
     it still can't finish, write one clear failure message saying what
     failed and what's needed to fix it, then set `status` =
-    `completed` with `lastError` kept so nothing else fires today. Never
+    `failed` with `lastError` kept so nothing else fires today. Never
     write a report about a retry that succeeded beyond the normal
     report.
 

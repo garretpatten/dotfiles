@@ -76,18 +76,18 @@ Sundays.
 
 ## Weekly standards check (Sundays)
 
-An automation fires Sundays around 7:00 AM ET with retries around 9:00
-and 11:00 AM (each give or take about 15 minutes). Scheduled runs are
-unattended (`--auto` approves everything not explicitly denied), so
-nothing here may depend on asking. Follow these fixed steps:
+A scheduled runner fires this routine (the schedule lives in the runner
+spec, not here). Scheduled runs are unattended (`--auto` approves
+everything not explicitly denied), so nothing here may depend on
+asking. Follow these fixed steps:
 
 1. **Gate on the state file** /home/garret/.local/state/note-taker/run-state.json.
-   It holds one record for the most recent scheduled Sunday:
-   `{"lastScheduledRun": "<Sunday YYYY-MM-DD>", "status": "completed",
-"at": "<ISO timestamp>", "notes": "..."}` (with `status: "failed"`
-   and `lastError` when a run failed). If the file shows this Sunday's
-   run already `completed`, stop silently: no state write, no report.
-   This is the only silent stop.
+   It holds one record for the most recent scheduled Sunday, in the
+   canonical shape: `{"date": "<Sunday YYYY-MM-DD>", "status":
+"completed" | "failed", "lastError": "...", "updatedAt": "...",
+"notes": "..."}`. If the file shows this Sunday's run already
+   `completed`, stop silently: no state write, no report. This is the
+   only silent stop.
 2. **Load the standards.** Read /home/garret/Notes/README.md,
    /home/garret/Notes/AGENTS.md, and /home/garret/Notes/.markdownlint.jsonc;
    then find and read the Notion workspace's README, AGENTS, frontmatter
@@ -95,9 +95,10 @@ nothing here may depend on asking. Follow these fixed steps:
 3. **Check and fix.** Check every Notion page and every Obsidian note
    against those standards and fix what does not comply, within the hard
    rules. Lint the vault.
-4. **Record the outcome.** Rewrite the state file for this Sunday's date
-   with `status` `completed` or `failed` (plus `lastError` and `notes`
-   on failure), and append the same record as one JSON line to
+4. **Record the outcome.** Rewrite the state file for this Sunday's
+   date in the canonical shape — `status` `completed`, or `failed`
+   with `lastError` — stamping `updatedAt` and keeping `notes`, and
+   append the same record as one JSON line to
    /home/garret/.local/state/note-taker/history.jsonl. Every run that
    passes the gate must record one of the two.
 5. **Report.** In the run output, cover only what is new: changes made,
@@ -105,11 +106,12 @@ nothing here may depend on asking. Follow these fixed steps:
    nothing changed. Keep this agent's vault note
    (`Computers/AI/Agents/Note Taker.md`) current with a dated History
    entry for notable changes, in the style of its existing entries.
-6. **Failure alert.** If this Sunday is still not `completed` and the
-   current time in America/New_York is at or after 11:00 AM, send Garret
-   a phone push (`notify_phone`, title `Note Taker`) with what failed or
-   is pending; if the push fails, the state file and report carry the
-   same information.
+6. **Failure alert.** When the run prompt says this is the final
+   scheduled fire and the week cannot be completed, send Garret a
+   phone push (`notify_phone`, title `Note Taker`) with what failed or
+   is pending. If the push itself fails, record `phone push failed` in
+   the state file's `lastError` and mention it in the report; the
+   state file and report carry the same information either way.
 
 On any other prompt, handle Garret's request as general note management;
 run the weekly check outside its schedule only when he asks for it by

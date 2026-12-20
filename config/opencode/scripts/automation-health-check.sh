@@ -63,6 +63,11 @@ while [[ $# -gt 0 ]]; do
 done
 [[ -n "$MODE" ]] || usage
 
+# The monthly test runner (run-automation-health-test.sh) exports
+# AUTOMATION_HEALTH_TEST=1: every invocation — guard, check, print-email,
+# mark-sent — then works against the isolated test state root.
+[[ "${AUTOMATION_HEALTH_TEST:-}" == "1" ]] && FORCE_TEST=1
+
 # ---------------------------------------------------------------------------
 # Paths and time
 # ---------------------------------------------------------------------------
@@ -88,7 +93,8 @@ REPORT="$STATE_ROOT/last-report.json"
 PENDING="$STATE_ROOT/PENDING-ALERT.txt"
 CONFIG="$STATE_ROOT/config.json"
 
-DOTFILES_DIR="$(cat "$HOME/.dotfiles_path" 2>/dev/null || echo "$HOME/Projects/dotfiles")"
+DOTFILES_DIR="$(cat "$HOME/.dotfiles_path" 2>/dev/null || true)"
+[[ -n "$DOTFILES_DIR" ]] || DOTFILES_DIR="$HOME/Projects/dotfiles"
 SPEC_FILE="$DOTFILES_DIR/config/opencode/scripts/provision-automations.sh"
 BACKUP_DIR="${AUTOMATION_HEALTH_BACKUP_DIR:-$HOME/Projects/backup-manager}"
 FILES_SYNC_STATE="${AUTOMATION_HEALTH_FILES_SYNC_STATE:-$HOME/.local/state/files-sync}"
@@ -422,26 +428,15 @@ check_automation() { # name cron tz runner
     # first-seen baseline above keeps a brand-new automation quiet.
     shape="missing"
   elif state_json="$(jq -c . "$state_file" 2>/dev/null)"; then
-    if jq -e 'has("last_completed")' <<<"$state_json" >/dev/null; then
-      shape="last_completed"
-      st_date="$(jq -r '.last_completed' <<<"$state_json")"
-      st_status="completed"
-    elif jq -e 'has("date") and (.status == "sent" or .status == "completed")' \
+    if jq -e 'has("date") and
+      (.status == "completed" or .status == "failed" or .status == "started")' \
       <<<"$state_json" >/dev/null; then
-      shape="date-status"
+      # The canonical contract every automation writes (README,
+      # Machine-local state). Per-automation extras (weekStart, outcome,
+      # lastDigestCompletedAt, notes) ride along without changing the
+      # verdict: date is the judged day, status carries it.
+      shape="canonical"
       st_date="$(jq -r '.date' <<<"$state_json")"
-      st_status="$(jq -r '.status' <<<"$state_json")"
-    elif jq -e 'has("date") and .status == "started"' <<<"$state_json" >/dev/null; then
-      shape="date-status"
-      st_date="$(jq -r '.date' <<<"$state_json")"
-      st_status="started"
-    elif jq -e 'has("lastScheduledRun") and
-      (.status == "completed" or .status == "started" or .status == "failed")' \
-      <<<"$state_json" >/dev/null; then
-      # Personal Reporter: lastScheduledRun is the judged day and its
-      # status carries the verdict, including an outright failed day.
-      shape="last-scheduled-run"
-      st_date="$(jq -r '.lastScheduledRun' <<<"$state_json")"
       st_status="$(jq -r '.status' <<<"$state_json")"
     fi
     st_lasterror="$(jq -r '.lastError // ""' <<<"$state_json")"
@@ -456,11 +451,11 @@ check_automation() { # name cron tz runner
       ;;
     unknown)
       verdict="unrecognized"
-      detail="the run-state file is unreadable or has a shape the watchdog does not know; the watchdog cannot verify this automation"
+      detail="the run-state file is unreadable or not the canonical {date, status} shape; the watchdog cannot verify this automation"
       add_finding "automation:$slug:state-shape" warning \
         "$name: unrecognized run-state shape" \
-        "The state file $state_file is missing, unreadable, or has a shape the watchdog does not know. A new automation must never end up silently unwatched." \
-        "Check the file by hand and extend the checker's recognized shapes if the automation uses a new one."
+        "The state file $state_file is missing, unreadable, or not the canonical shape ({\"date\", \"status\": \"started\" | \"completed\" | \"failed\", ...}). A new or drifted automation must never end up silently unwatched." \
+        "Check the file by hand and bring the automation back to the canonical contract documented in the dotfiles README."
       ;;
     *)
       if [[ -z "$st_date" ]]; then
@@ -492,8 +487,8 @@ check_automation() { # name cron tz runner
         detail="state shows the day as started but never finished"
         [[ -n "$st_lasterror" ]] && detail+="; lastError: $st_lasterror"
       elif [[ "$st_status" == "failed" ]]; then
-        # Personal Reporter records an outright failed day; the retry
-        # either fixed a later day or nothing ran since.
+        # A failed status records the day's final attempt failing; a
+        # later fire either fixed the day or nothing ran since.
         verdict="failed"
         detail="state shows the day's final attempt failed"
         [[ -n "$st_lasterror" ]] && detail+="; lastError: $st_lasterror"
@@ -526,7 +521,7 @@ check_automation() { # name cron tz runner
           "$detail" \
           "tail $sd/run.log"
       else
-        degraded="$(grep -iE "needs re-authorization|invalid_client|no GH_TOKEN|unavailable" \
+        degraded="$(grep -iE "needs re-authorization|invalid_client|no GH_TOKEN|phone push failed|unavailable" \
           "$sd/run.log" 2>/dev/null | grep -F "[$expected" | tail -1 || true)"
         if [[ -n "$degraded" ]]; then
           verdict="degraded"
@@ -1596,8 +1591,13 @@ notify_worthy() { # id severity -> 0 when notify-worthy
 }
 
 alerts_record_notified() {
+  # --mark-sent runs as its own process, after this script's temp
+  # findings file is gone: the findings come from last-report.json, the
+  # same report the email was composed from (empty on an all-clear day,
+  # which still advances lastAlertedAt and prunes the resolved list
+  # below — an all-clear is a send too).
   [[ "$DRY_RUN" == 1 ]] && return 0
-  [[ -s "$FINDINGS" ]] || return 0
+  [[ -s "$REPORT" ]] || return 0
   local now tmp="$ALERTS.tmp" id sev
   now="$(et '+%F %T')"
   while IFS='|' read -r id sev; do
@@ -1607,9 +1607,11 @@ alerts_record_notified() {
         // {firstSeen: $now, severity: $sev, lastNotified: null})
         | .severity = $sev | .lastNotified = $now)' \
       "$ALERTS" >"$tmp" 2>/dev/null && mv "$tmp" "$ALERTS"
-  done < <(jq -r '.id + "|" + .severity' "$FINDINGS")
+  done < <(jq -r '.findings[]? | .id + "|" + .severity' "$REPORT")
   # Prune resolved entries that were already shown in a previous alert;
-  # keep only ones resolved since the last alert went out.
+  # keep only ones resolved since the last alert went out. Without the
+  # lastAlertedAt stamp, every ever-resolved finding would ride along
+  # in every future email's "cleared" list forever.
   jq --arg now "$now" '
     .resolved = [(.resolved // [])[]
       | select(.resolvedAt > (.lastAlertedAt // "0000-00-00 00:00:00"))]

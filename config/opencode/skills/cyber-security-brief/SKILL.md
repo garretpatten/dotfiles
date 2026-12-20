@@ -28,21 +28,23 @@ Sending happens only through the Gmail MCP server's `send_message` tool.
 December 7`).
 
 2. **Completion guard.** Read
-   `$HOME/.local/state/cyber-security-brief/run-state.json`. If it parses
-   and `last_completed` equals `TODAY`, today's brief already went out:
-   reply with the single line "Cyber Security Morning Brief: today's brief
-   already sent; nothing to do." and stop — send nothing, touch nothing.
-   A missing file, unparsable content, or any other date counts as not
-   completed.
+   `$HOME/.local/state/cyber-security-brief/run-state.json`. If it
+   parses, holds `TODAY` in `date` with `status` `completed`, today's
+   brief already went out: reply with the single line "Cyber Security
+   Morning Brief: today's brief already sent; nothing to do." and stop
+   — send nothing, touch nothing. A missing file, unparsable content,
+   an older date, or any other status counts as not completed.
 
 3. **Research the window since the previous brief** with `websearch`,
    running several targeted searches rather than one broad query. The
-   window comes from the state file's `last_completed` (read in step 2):
-   normally the previous weekday — the past 24 hours. On a Monday, and
-   whenever the previous brief is older than one day (a holiday with no
-   run, a failed send), cover everything back to it — about 72 hours on
-   a normal Monday, so news from Friday morning through Sunday is never
-   skipped:
+   window comes from the `date` of the last completed run in the state
+   file (read in step 2): normally the previous weekday — the past 24
+   hours. On a Monday, and whenever the previous brief is older than
+   one day (a holiday with no run, a failed send), cover everything
+   back to it — about 72 hours on a normal Monday, so news from Friday
+   morning through Sunday is never skipped. If the state file is
+   missing, unparsable, or holds no completed run, cover the past 24
+   hours and say so in the report:
    - newly disclosed critical or high-severity CVEs, zero-days, and
      actively exploited vulnerabilities;
    - breaches, attacks, regulatory actions, or incidents at banks,
@@ -131,7 +133,7 @@ December 7`).
    directory if it does not exist:
 
    ```json
-   { "last_completed": "<TODAY>" }
+   { "date": "<TODAY>", "status": "completed", "updatedAt": "<ISO 8601 ET now>" }
    ```
 
    Write it only after step 5 succeeded. If anything failed, leave the

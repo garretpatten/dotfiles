@@ -24,10 +24,11 @@ Timezone: America/New_York — compute every date in ET.
    Keep the result as `TODAY` (for example `2026-12-06`).
 
 2. **Completion guard.** Read `$HOME/.local/state/sale-watch/run-state.json`.
-   If it parses and `last_completed` equals `TODAY`, today's scan already
-   finished: reply with the single line "Sale Watch: today's scan already
-   completed; nothing to do." and stop — touch nothing. A missing file,
-   unparsable content, or any other date counts as not completed.
+   If it parses, holds `TODAY` in `date` with `status` `completed`,
+   today's scan already finished: reply with the single line "Sale
+   Watch: today's scan already completed; nothing to do." and stop —
+   touch nothing. A missing file, unparsable content, an older date, or
+   any other status counts as not completed.
 
 3. **Read the note** as a plain file at
    `$HOME/Notes/Computers/AI/Agents/Sale Watch/Sale Watch State.md`. Never
@@ -74,16 +75,19 @@ Timezone: America/New_York — compute every date in ET.
 8. **Lint the note** and fix every error until it passes:
 
    ```sh
-   npx markdownlint-cli --config "$HOME/Notes/.markdownlint.jsonc" \
+   npx markdownlint-cli2 \
      "$HOME/Notes/Computers/AI/Agents/Sale Watch/Sale Watch State.md"
    ```
+
+   markdownlint-cli2 discovers the vault's `.markdownlint.jsonc` from
+   the note's own directory, so no `--config` flag is needed.
 
 9. **Mark the day complete**: write exactly the following JSON to
    `$HOME/.local/state/sale-watch/run-state.json`, creating the directory
    if it does not exist:
 
    ```json
-   { "last_completed": "<TODAY>" }
+   { "date": "<TODAY>", "status": "completed", "updatedAt": "<ISO 8601 ET now>" }
    ```
 
    Write it only after steps 4 through 8 all succeeded. If anything failed,
@@ -99,5 +103,5 @@ Timezone: America/New_York — compute every date in ET.
 - Do not send email, call Gmail, or create drafts. Never buy anything.
 - Do not touch the Notion page "Sale Watch"; it is no longer part of this
   routine.
-- Edit no file other than the state note, and never edit `.obsidian/` or
-  `.trash/` in the vault.
+- Edit no files other than the state note and the state file, and never
+  edit `.obsidian/` or `.trash/` in the vault.
