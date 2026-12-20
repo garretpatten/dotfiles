@@ -95,7 +95,10 @@ echo "$HOME/Projects/dotfiles")/config/opencode/references/brief-gathering.md`
      advertised discount
      (the highest "up to" or flat percent off for that sale). Keep only
      big sales, meaning about 30% off or more; leave out smaller ones
-     such as 10–25% off sitewide or a percent off books. Take at most
+     such as 10–25% off sitewide or a percent off books — the note is
+     deliberately the wider candidate list (about 25%+), so a sale
+     between the two thresholds stays in the note but is not
+     brief-worthy. Take at most
      the top three, largest first. Use only what the note says; never
      invent a discount, code, or date.
 

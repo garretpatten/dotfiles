@@ -109,7 +109,10 @@ tools for the file types you touched so CI does not fail on unrelated paths.
 ## Repository layout
 
 - **`config/`** — XDG configs (Neovim, terminals, themes). Neovim Lua lives under
-  `config/nvim/`; format with StyLua.
+  `config/nvim/`; format with StyLua. The OpenCode automation
+  architecture (agents, skills, the runner library, the canonical
+  run-state contract, and how to add an automation) is documented in
+  `config/opencode/README.md`.
 - **`home/`** — Dotfiles linked per file into `$HOME` (`.zshrc`, `.bashrc`,
   `.zshenv`, `.vimrc`, etc.). OS-specific zsh snippets:
   `config/zsh/{darwin,arch,fedora,ubuntu}.zsh`; work-only additions:

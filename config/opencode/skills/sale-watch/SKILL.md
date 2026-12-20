@@ -49,7 +49,11 @@ Timezone: America/New_York — compute every date in ET.
    events. Online only — no in-store or outlet-only promotions. J.Crew
    Factory promotions do not count as J.Crew. Vuori's standing End of
    Season section is not treated as a new event. Shodan.io membership
-   sales, especially lifetime membership, count.
+   sales, especially lifetime membership, count. The note is
+   deliberately the wider candidate list: the Morning Brief
+   re-filters it to about 30% off or more for its top three, so a sale
+   between the two thresholds stays listed here without ever reaching
+   the brief.
 
 6. **Rewrite the Active Sales section** so it shows only currently active
    qualifying sales, one bullet per live sale, alphabetical by store:

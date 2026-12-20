@@ -631,6 +631,42 @@ under a systemd user unit (`opencode.service`) provisioned by
 ubuntu-setup-scripts (`config/server/opencode-service.sh`), so it
 survives the daily reboot window without a login session.
 
+## Adding a new automation
+
+The pieces a new scheduled automation needs, in order:
+
+1. **A skill** at `skills/<name>/SKILL.md` (or an agent at
+   `agents/<name>.md`): the workflow and guardrails, written against the
+   canonical state contract — gate on `status: completed` for the judged
+   day, write `completed` only after the work succeeded, and write
+   `failed` with `lastError` only on the final scheduled fire. Shared
+   prose (calendars, tasks, weather, email format) lives in
+   `references/brief-gathering.md` — reference it instead of copying it.
+2. **A runner** at `scripts/run-<name>.sh`: a thin wrapper that sources
+   `run-common.sh` and calls `automation_run`, defining the config
+   variables the library documents (`state_dir`, `run_name`, `skill` or
+   `agent`/`session`, `prompt`, `run_timeout`, and optionally
+   `final_fire`, `shared_lock`, `gate_jq`/`verify_jq`, `model`, or an
+   `automation_precheck` override). Keep the `state_dir=` line bare —
+   the watchdog greps it to find the state file.
+3. **A spec line** in `provision-automations.sh`
+   (`name|cron|tz|runner`) plus a matching bullet in this README's
+   Scheduled usage (the human copy of the spec). Run the script to
+   create the automation in the service database; on the home server,
+   re-link the `skills/` or `agents/` symlink (`ln -sfn …
+~/.config/opencode/<dir>`) so the running daemon picks up the new
+   files.
+4. **Machine-local state**: nothing to build — the canonical contract
+   covers it. Document any extra field (like `weekStart` or `outcome`)
+   in the Machine-local state section below.
+
+The watchdog picks the new automation up automatically from the spec,
+and its first-seen baseline keeps it quiet until its first expected run
+completes. After touching the checker itself, run
+`tests/automation-health-test.sh` from the repository root; after
+touching shell scripts, mirror CI locally (shellcheck, shfmt — the
+`.editorconfig` carries the 2-space shell style).
+
 ## Machine-local state
 
 Every automation writes the same canonical run-state contract to
