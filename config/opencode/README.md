@@ -16,7 +16,7 @@ and how a scheduled skill runs.
 - **`sale-watch`** — daily scan of preferred shops for significant online
   sales; maintains the Sale Watch State note (documented below).
 - **`github-security-issues`** — weekly review of GitHub security alerts
-  across all non-archived `garretpatten` repos; files and maintains one
+  across all non-archived `excubatio` repos; files and maintains one
   tracking issue per alert (documented below).
 - **`cyber-security-brief`** — weekday morning email brief for an
   application security engineer: CVEs, FinTech incidents, product security
@@ -34,7 +34,7 @@ and how a scheduled skill runs.
   rules in a Notes-tree file (documented below).
 - **`github-audit`** — monthly audit of all owned GitHub repositories
   against
-  [garretpatten/github-standards](https://github.com/garretpatten/github-standards),
+  [excubatio/github-standards](https://github.com/excubatio/github-standards),
   filing one `YYYY-MM-DD Standards Audit` issue per repository with
   findings (documented below).
 - **`automation-health`** — daily watchdog that checks every scheduled
@@ -121,7 +121,7 @@ State.md`. Runs edit it as a plain file and never use the Obsidian app.
 
 `skills/github-security-issues/` replaces the former GitHub Security Issues
 Grok Bot. Each run reviews open code scanning, Dependabot, and secret
-scanning alerts on every non-archived `garretpatten` repo and files or
+scanning alerts on every non-archived `excubatio` repo and files or
 updates one well-scoped issue per alert, keeping the issue set accurate so
 alerts are never tracked twice.
 

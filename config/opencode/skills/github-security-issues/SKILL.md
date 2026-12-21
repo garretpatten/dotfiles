@@ -1,6 +1,6 @@
 ---
 name: GitHub Security Issues
-description: Run the weekly GitHub security review — list open code scanning, Dependabot, and secret scanning alerts across every non-archived garretpatten repository, file or update one well-scoped issue per alert (grouping related Dependabot alerts for the same package) with severity, alert links, remediation, and the earliest fix date under Garret's dependency cooldown, then report briefly. Use for the scheduled Monday run or any request to review GitHub security alerts or their tracking issues.
+description: Run the weekly GitHub security review — list open code scanning, Dependabot, and secret scanning alerts across every non-archived excubatio repository, file or update one well-scoped issue per alert (grouping related Dependabot alerts for the same package) with severity, alert links, remediation, and the earliest fix date under Garret's dependency cooldown, then report briefly. Use for the scheduled Monday run or any request to review GitHub security alerts or their tracking issues.
 ---
 
 # GitHub Security Issues
@@ -10,7 +10,7 @@ filing and maintaining one issue per alert. This routine replaces the
 former GitHub Security Issues Grok Bot.
 
 Timezone: America/New_York — compute every date in ET.
-Account: `garretpatten`, all non-archived repositories, nothing else.
+Account: `excubatio`, all non-archived repositories, nothing else.
 
 ## Workflow
 
@@ -51,7 +51,7 @@ Account: `garretpatten`, all non-archived repositories, nothing else.
 4. **List the repos:**
 
    ```sh
-   gh repo list garretpatten --limit 200 \
+   gh repo list excubatio --limit 200 \
      --json name,isArchived --jq '.[] | select(.isArchived | not) | .name'
    ```
 
@@ -59,9 +59,9 @@ Account: `garretpatten`, all non-archived repositories, nothing else.
    scanning:
 
    ```sh
-   gh api "repos/garretpatten/$repo/code-scanning/alerts?state=open&per_page=100"
-   gh api "repos/garretpatten/$repo/dependabot/alerts?state=open&per_page=100"
-   gh api "repos/garretpatten/$repo/secret-scanning/alerts?state=open&per_page=100"
+   gh api "repos/excubatio/$repo/code-scanning/alerts?state=open&per_page=100"
+   gh api "repos/excubatio/$repo/dependabot/alerts?state=open&per_page=100"
+   gh api "repos/excubatio/$repo/secret-scanning/alerts?state=open&per_page=100"
    ```
 
    A code scanning 404 "no analysis found" means CodeQL isn't set up;
@@ -74,7 +74,7 @@ Account: `garretpatten`, all non-archived repositories, nothing else.
    the alert URL, number, package, or rule so nothing is filed twice:
 
    ```sh
-   gh search issues --repo garretpatten/$repo "<alert url or rule>"
+   gh search issues --repo excubatio/$repo "<alert url or rule>"
    ```
 
    On a retry, issues an earlier attempt today already created will exist;
@@ -144,7 +144,7 @@ Account: `garretpatten`, all non-archived repositories, nothing else.
     comment through the REST API:
 
     ```sh
-    gh api repos/garretpatten/$repo/issues/<n>/comments -X POST --input /tmp/opencode/security-resolved.json
+    gh api repos/excubatio/$repo/issues/<n>/comments -X POST --input /tmp/opencode/security-resolved.json
     ```
 
     An issue with any still-open referenced alert stays untouched, and
@@ -188,5 +188,5 @@ Account: `garretpatten`, all non-archived repositories, nothing else.
 - Never close, reopen, or retitle an issue beyond step 9's accuracy
   updates, and never close an issue — including the ones step 10 flags
   as resolved. No pull requests. Never dismiss an alert.
-- File issues only on `garretpatten` non-archived repositories.
+- File issues only on `excubatio` non-archived repositories.
 - Edit no file other than the state file.

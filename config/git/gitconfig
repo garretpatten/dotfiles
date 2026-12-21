@@ -1,0 +1,19 @@
+# Shared Git configuration, symlinked to ~/.gitconfig by the setup-scripts
+# manifest (and provisioned the same way on every machine). Per-machine
+# values — signing key, GPG signing toggle, credential helpers, hooks path —
+# live in ~/.gitconfig.local, which setup scripts manage with `git config -f`;
+# a missing file is silently ignored.
+
+[http]
+	postBuffer = 157286400
+[pack]
+	window = 1
+[user]
+	email = garret.patten@proton.me
+	name = Garret Patten
+[pull]
+	rebase = false
+[init]
+	defaultBranch = master
+[include]
+	path = ~/.gitconfig.local

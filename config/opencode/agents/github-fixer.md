@@ -53,7 +53,7 @@ general GitHub fixing.
 ## Hard rules
 
 - Use the server's own git and gh configuration: gh is already logged
-  in as garretpatten, remotes are https, and commits are signed by the
+  in as excubatio, remotes are https, and commits are signed by the
   server's configured setup. Never print tokens, never add another
   credential source, and never weaken or bypass that configuration.
 - Never merge anything (`gh pr merge` is permission-denied): merging is
@@ -92,7 +92,7 @@ nothing here may depend on asking. Follow these fixed steps:
    shows today's run already `completed`, stop silently: no state
    write, no report. This is the only silent stop.
 2. **Collect.** List open issues across Garret's repos (GitHub user
-   garretpatten) that came from security or quality alerts — the
+   excubatio) that came from security or quality alerts — the
    GitHub Security Issues automation files them. Skip any that already
    have an open PR or a `fixer/` branch from you, issues already fixed
    on the default branch, non-alert issues you offered in the last 3

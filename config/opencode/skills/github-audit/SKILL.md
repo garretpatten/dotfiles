@@ -1,6 +1,6 @@
 ---
 name: github-audit
-description: 'Audit all garretpatten repositories against the canonical standards in garretpatten/github-standards and file the findings as one GitHub Issue per repository ("YYYY-MM-DD Standards Audit"), closing the previous month''s audit issue. Use for the scheduled monthly run or any request to run a standards compliance audit covering Dependabot, CI, rulesets, CODEOWNERS, LICENSE, SECURITY.md, CONTRIBUTING.md, permissions, pinning, and metadata.'
+description: 'Audit all excubatio repositories against the canonical standards in excubatio/github-standards and file the findings as one GitHub Issue per repository ("YYYY-MM-DD Standards Audit"), closing the previous month''s audit issue. Use for the scheduled monthly run or any request to run a standards compliance audit covering Dependabot, CI, rulesets, CODEOWNERS, LICENSE, SECURITY.md, CONTRIBUTING.md, permissions, pinning, and metadata.'
 metadata:
   type: workflow
   lifecycle: active
@@ -8,9 +8,9 @@ metadata:
 
 # github-audit — Standards Compliance Audit
 
-Audit every owned repository under `garretpatten` (exclude `m11s` and
+Audit every owned repository under `excubatio` (exclude `m11s` and
 archived repositories) against the canonical standards defined in
-<https://github.com/garretpatten/github-standards>. For each repository
+<https://github.com/excubatio/github-standards>. For each repository
 with findings, file exactly one GitHub Issue **in that repository**
 titled `YYYY-MM-DD Standards Audit`; close every repository's previous
 open audit issue, including now-compliant repositories with no new
@@ -19,7 +19,7 @@ anything, opens pull requests, or edits repositories.
 
 ## Source of Truth
 
-Load and follow the markdown files in `garretpatten/github-standards` (README.md, license.md, security-policy.md, contributing.md, community-files.md, codeowners.md, branch-protection.md, pull-requests.md, signed-commits.md, dependabot.md, dependency-hygiene.md, secret-hygiene.md, workflows-permissions.md, action-pinning.md, repository-metadata.md, readme-branding.md, ci-and-quality.md, exceptions.md, verification.md). The standards repository itself must also be audited and must be fully compliant.
+Load and follow the markdown files in `excubatio/github-standards` (README.md, license.md, security-policy.md, contributing.md, community-files.md, codeowners.md, branch-protection.md, pull-requests.md, signed-commits.md, dependabot.md, dependency-hygiene.md, secret-hygiene.md, workflows-permissions.md, action-pinning.md, repository-metadata.md, readme-branding.md, ci-and-quality.md, exceptions.md, verification.md). The standards repository itself must also be audited and must be fully compliant.
 
 ## Embedded Standards Summary (for offline reference)
 
@@ -27,14 +27,14 @@ Load and follow the markdown files in `garretpatten/github-standards` (README.md
 - **SECURITY.md**: Present (root or `.github/`) with private reporting instructions; no public issues for vulnerabilities. Dependabot alerts, dependency graph, secret scanning, and push protection enabled where available. Private vulnerability reporting enabled.
 - **CONTRIBUTING.md**: Present with PR process, signed commits, CODEOWNERS reference, and pointer to SECURITY.md.
 - **Community files**: README.md, LICENSE, SECURITY.md, CONTRIBUTING.md, CODEOWNERS required. Issue/PR templates recommended. Description and topics set. Admins accept content reports enabled. Code of Conduct optional for solo repos.
-- **CODEOWNERS**: `.github/CODEOWNERS` (or root) with at least `* @garretpatten`. Code-owner review required by ruleset.
+- **CODEOWNERS**: `.github/CODEOWNERS` (or root) with at least `* @excubatio`. Code-owner review required by ruleset.
 - **Branch protection**: Default branch `master`. Exactly one active ruleset named `CI` on `~DEFAULT_BRANCH` with deletion blocked, non_fast_forward blocked, required_signatures, pull_request rules (1 approval, dismiss stale, code-owner review, resolved threads, merge commits only), required_status_checks (strict). Admin (`RepositoryRole` 5) bypass always. No other rulesets. Private free-plan exceptions documented.
 - **Signed commits**: Required by ruleset. Agents must produce signed commits.
 - **Dependabot**: Alerts enabled. Security updates and version-update PRs disabled. Uniform `.github/dependabot.yaml` with `open-pull-requests-limit: 0` on `github-actions`. Manual updates only.
 - **Dependency hygiene**: Lockfiles committed. No unnecessary floating ranges. Supply-chain scanning (security-guardrails) present.
 - **Secret hygiene**: Secret scanning and push protection enabled. TruffleHog required. No secrets in code or history.
 - **Workflow permissions**: Explicit `permissions:` block on every workflow. Least privilege (`contents: read` default). Write permissions justified by comment.
-- **Action pinning**: All third-party actions pinned to full commit SHA with version comment. Own (`garretpatten`) actions may use tags only if documented; prefer SHAs.
+- **Action pinning**: All third-party actions pinned to full commit SHA with version comment. Own (`excubatio`) actions may use tags only if documented; prefer SHAs.
 - **Repository metadata**: Non-empty description, curated relevant topic set (3+ preferred; 1 is a finding, 0 is a violation), explicit visibility, default branch `master`.
 - **README branding**: Centered header block (for-the-badge project badge, centered H1, bold tagline, one-sentence description), flat-square metadata badges (license, runtime), one workflow status badge per enabled CI workflow on the default branch; body is plain Markdown, succinct. Documentation-only repos may keep a plain README (documented). See readme-branding.md.
 - **Pull requests**: Imperative titles (≤ ~60 chars, no WIP/issue-number noise); bodies link the related issue (`Closes #N`), bullet the changes, state verification; no automated footers/signatures. See pull-requests.md.
@@ -81,7 +81,7 @@ Load and follow the markdown files in `garretpatten/github-standards` (README.md
 4. **List the repos:**
 
    ```sh
-   gh repo list garretpatten --limit 200 \
+   gh repo list excubatio --limit 200 \
      --json name,isArchived --jq '.[] | select(.isArchived | not) | .name'
    ```
 
@@ -116,7 +116,7 @@ Load and follow the markdown files in `garretpatten/github-standards` (README.md
    for the title so a retry never files a duplicate:
 
    ```sh
-   gh search issues --repo garretpatten/$repo "Standards Audit"
+   gh search issues --repo excubatio/$repo "Standards Audit"
    ```
 
    On a retry, issues an earlier attempt today already created will
@@ -125,7 +125,7 @@ Load and follow the markdown files in `garretpatten/github-standards` (README.md
    the body in a payload file:
 
    ```sh
-   gh api repos/garretpatten/$repo/issues -X POST --input /tmp/opencode/audit-issue.json
+   gh api repos/excubatio/$repo/issues -X POST --input /tmp/opencode/audit-issue.json
    ```
 
    The issue body contains, for that repository:
@@ -155,8 +155,8 @@ Load and follow the markdown files in `garretpatten/github-standards` (README.md
    Projects-classic fields:
 
    ```sh
-   gh api repos/garretpatten/$repo/issues/<n>/comments -X POST --input /tmp/opencode/audit-comment.json
-   gh api repos/garretpatten/$repo/issues/<n> -X PATCH -F state=closed
+   gh api repos/excubatio/$repo/issues/<n>/comments -X POST --input /tmp/opencode/audit-comment.json
+   gh api repos/excubatio/$repo/issues/<n> -X PATCH -F state=closed
    ```
 
    Close only audit issues of this exact title pattern; never touch any
@@ -209,7 +209,7 @@ Load and follow the markdown files in `garretpatten/github-standards` (README.md
 - Only labels that already exist in the repo; never create labels.
 - Never close, reopen, or retitle an issue except the previous audit
   issues per step 8. No pull requests, no commits, no fixes.
-- File issues only on `garretpatten` non-archived repositories.
+- File issues only on `excubatio` non-archived repositories.
 - Do not soften standards. Report private-plan limitations factually.
-  Prefer loading live content from `garretpatten/github-standards` when
+  Prefer loading live content from `excubatio/github-standards` when
   network access is available.

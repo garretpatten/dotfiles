@@ -12,3 +12,6 @@ config/nvim/lazy-lock.json
 
 # Vendored submodule: upstream content must not be reformatted in this tree.
 config/opencode/skills/obsidian-skills/
+
+# Git config uses tab indentation (like .gitmodules); no Prettier parser.
+config/git/

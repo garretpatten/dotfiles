@@ -8,7 +8,7 @@ Participants are expected to follow the
 Security vulnerabilities are **not** tracked in public issues until
 addressed; see **[SECURITY.md](./SECURITY.md)**.
 
-Use [GitHub Issues](https://github.com/garretpatten/dotfiles/issues) with
+Use [GitHub Issues](https://github.com/excubatio/dotfiles/issues) with
 the **Bug report** or **Feature request** form. Include OS and version,
 desktop environment, and the `config/`, `home/`, or `vs-code/` path
 involved (redact private paths and secrets).

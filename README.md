@@ -7,11 +7,11 @@ editors, terminals, and CI-backed quality checks. Every machine keeps one clone
 at `~/Projects/dotfiles` and symlinks its configs against it — no one-off paths
 baked into the tree.
 
-[![MIT License](https://img.shields.io/github/license/garretpatten/dotfiles?style=flat-square&label=license&color=458588)](./LICENSE)
-[![Quality checks](https://img.shields.io/github/actions/workflow/status/garretpatten/dotfiles/quality-checks.yaml?branch=master&style=flat-square&label=quality&logo=github)](https://github.com/garretpatten/dotfiles/actions/workflows/quality-checks.yaml)
-[![Security checks](https://img.shields.io/github/actions/workflow/status/garretpatten/dotfiles/security-guardrails.yaml?branch=master&style=flat-square&label=security&logo=github)](https://github.com/garretpatten/dotfiles/actions/workflows/security-guardrails.yaml)
-[![OpenSSF Scorecard](https://img.shields.io/badge/OpenSSF-Scorecard-101828?style=flat-square&logo=openssf)](https://securityscorecards.dev/viewer/?uri=github.com/garretpatten/dotfiles)
-[![Last commit](https://img.shields.io/github/last-commit/garretpatten/dotfiles?style=flat-square&label=updated)](https://github.com/garretpatten/dotfiles/commits/master/)
+[![MIT License](https://img.shields.io/github/license/excubatio/dotfiles?style=flat-square&label=license&color=458588)](./LICENSE)
+[![Quality checks](https://img.shields.io/github/actions/workflow/status/excubatio/dotfiles/quality-checks.yaml?branch=master&style=flat-square&label=quality&logo=github)](https://github.com/excubatio/dotfiles/actions/workflows/quality-checks.yaml)
+[![Security checks](https://img.shields.io/github/actions/workflow/status/excubatio/dotfiles/security-guardrails.yaml?branch=master&style=flat-square&label=security&logo=github)](https://github.com/excubatio/dotfiles/actions/workflows/security-guardrails.yaml)
+[![OpenSSF Scorecard](https://img.shields.io/badge/OpenSSF-Scorecard-101828?style=flat-square&logo=openssf)](https://securityscorecards.dev/viewer/?uri=github.com/excubatio/dotfiles)
+[![Last commit](https://img.shields.io/github/last-commit/excubatio/dotfiles?style=flat-square&label=updated)](https://github.com/excubatio/dotfiles/commits/master/)
 
 ## Layout
 
