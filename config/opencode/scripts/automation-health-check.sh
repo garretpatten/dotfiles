@@ -1092,6 +1092,32 @@ check_timers() {
       "The weekly Files Sync timer is missing or inactive; Proton Drive uploads stop reaching the T7 Shield SSD." \
       "systemctl --user status $t; re-run the server extras provisioning"
   fi
+  # User timer: the weekly Watchtower pass (ubuntu-setup-scripts
+  # config/server/watchtower.sh) keeps running containers on their
+  # latest tags. Its timer being active is the schedule signal; the
+  # last run's result is the real one — a failed run-once pass means
+  # containers drift from their tags until it is noticed.
+  local wt_active wt_result
+  wt_active="$(systemctl --user is-active watchtower.timer 2>/dev/null)" || true
+  jq -cn --arg n "watchtower.timer" --arg a "${wt_active:-unknown}" \
+    '{name: $n, scope: "user", active: $a, lastTrigger: ""}' >>"$TIMERS_DATA"
+  if [[ "$wt_active" != "active" ]]; then
+    add_finding "timer:watchtower.timer:inactive" warning \
+      "Timer watchtower.timer is ${wt_active:-missing}" \
+      "The weekly Watchtower timer is missing or inactive; running containers stop tracking their tags' current state." \
+      "systemctl --user status watchtower.timer; re-run the server extras provisioning"
+  fi
+  wt_result="$(systemctl --user show watchtower.service -p Result --value 2>/dev/null)" ||
+    wt_result=""
+  case "$wt_result" in
+    "" | success | no) ;; # no = never fired yet; the timer check covers that
+    *)
+      add_finding "watchtower:failed" warning \
+        "watchtower.service last result is $wt_result" \
+        "The last weekly container update did not succeed; containers drift from their tags (e.g. an abandoned or incompatible image)." \
+        "systemctl --user status watchtower.service; journalctl --user -u watchtower.service -n 50"
+      ;;
+  esac
   # System service: the daily full system upgrade (server-update.timer,
   # 7:30 PM ET). The loop above covers the timer's schedule; here the
   # enablement and the last run's result are the real signal — a failed

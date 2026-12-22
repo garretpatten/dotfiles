@@ -170,6 +170,8 @@ make_stubs() {
   local maint_next="${STUB_MAINT_NEXT-Sun 2026-12-13 05:00:00 EST}"
   local daemon_pid="${STUB_DAEMON_PID-4242}"
   local files_sync_timer="${STUB_FILES_SYNC_TIMER-active}"
+  local watchtower_timer="${STUB_WATCHTOWER_TIMER-active}"
+  local watchtower_result="${STUB_WATCHTOWER_RESULT-success}"
   local upd_timer_state="${STUB_SERVER_UPDATE_STATE-active}"
   local upd_enabled="${STUB_SERVER_UPDATE_ENABLED-enabled}"
   local upd_result="${STUB_SERVER_UPDATE_RESULT-success}"
@@ -232,6 +234,8 @@ case "\$*" in
   *"is-enabled server-update.timer"*) echo "$upd_enabled" ;;
   *"show server-update.service -p Result"*) echo "$upd_result" ;;
   *"is-active files-sync.timer"*) echo "$files_sync_timer" ;;
+  *"is-active watchtower.timer"*) echo "$watchtower_timer" ;;
+  *"--user show watchtower.service -p Result"*) echo "$watchtower_result" ;;
   *"--user is-active obsidian-sync.service"*) echo "$obs_state" ;;
   *"--user is-enabled obsidian-sync.service"*) echo "$obs_enabled" ;;
   *"--user is-active automation-health-backstop.timer"*) echo "$backstop_state" ;;
@@ -864,6 +868,38 @@ AH_NOW="$SATURDAY 11:00"
 run_check fs-timer-inactive
 assert_finding "an inactive files-sync timer warns" \
   "timer:files-sync.timer:inactive" "$OUT"
+
+# 25b. Watchtower: a missing or inactive timer warns (issue #138 moved
+#      Watchtower to a systemd user timer on the home server).
+make_fixture wt-timer-inactive "$SATURDAY"
+STUB_WATCHTOWER_TIMER="inactive" make_stubs "$FIXTURE/bin"
+seed_baseline
+fs_seed_healthy
+AH_NOW="$SATURDAY 11:00"
+run_check wt-timer-inactive
+assert_finding "an inactive watchtower timer warns" \
+  "timer:watchtower.timer:inactive" "$OUT"
+
+# 25c. Watchtower: the last run-once pass failing warns — containers
+#      drift from their tags until it is noticed (the abandoned
+#      containrrr image crashed on modern Docker without any signal).
+make_fixture wt-failed "$SATURDAY"
+STUB_WATCHTOWER_RESULT="exit-code" make_stubs "$FIXTURE/bin"
+seed_baseline
+fs_seed_healthy
+AH_NOW="$SATURDAY 11:00"
+run_check wt-failed
+assert_finding "a failed watchtower run warns" "watchtower:failed" "$OUT"
+
+# 25d. Watchtower: a healthy timer and result stay quiet.
+make_fixture wt-healthy "$SATURDAY"
+make_stubs "$FIXTURE/bin"
+seed_baseline
+fs_seed_healthy
+AH_NOW="$SATURDAY 11:00"
+run_check wt-healthy
+assert_absent_finding "a healthy watchtower stays quiet" \
+  "watchtower" "$OUT"
 
 # 26. MCP: a cold service races the `mcp list` call — the first attempts
 #     return an empty table while the connections re-establish, so the
