@@ -170,14 +170,19 @@ automation_run() {
   # The model's own exit decides the run's status; a failed log write
   # (tee) must not turn a successful run into a failed one.
 
-  # A zero exit attests the CLI, not the work: the state file must have
-  # advanced for today, so a run that no-oped or misfired is caught now,
-  # while the day's later fire can still retry.
-  if [[ "${status[0]}" == 0 && -s "$state_dir/run-state.json" ]] && ! jq -e \
-    --arg today "$today" --arg tomorrow "$tomorrow" --arg monday "$monday" \
-    "${verify_jq:-$VERIFY_ADVANCED}" "$state_dir/run-state.json" >/dev/null 2>&1; then
-    automation_log "$run_name: model exited 0 but the state file did not advance for today"
-    status=(1)
+  # A zero exit attests the CLI, not the work: the state file must exist
+  # and have advanced for today, so a run that no-oped or misfired is
+  # caught now, while the day's later fire can still retry.
+  if [[ "${status[0]}" == 0 ]]; then
+    if [[ ! -s "$state_dir/run-state.json" ]]; then
+      automation_log "$run_name: model exited 0 but did not write the state file"
+      status=(1)
+    elif ! jq -e \
+      --arg today "$today" --arg tomorrow "$tomorrow" --arg monday "$monday" \
+      "${verify_jq:-$VERIFY_ADVANCED}" "$state_dir/run-state.json" >/dev/null 2>&1; then
+      automation_log "$run_name: model exited 0 but the state file did not advance for today"
+      status=(1)
+    fi
   fi
   exit "${status[0]}"
 }
