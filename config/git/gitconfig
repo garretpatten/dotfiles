@@ -1,8 +1,13 @@
-# Shared Git configuration, symlinked to ~/.gitconfig by the setup-scripts
-# manifest (and provisioned the same way on every machine). Per-machine
-# values — signing key, GPG signing toggle, credential helpers, hooks path —
-# live in ~/.gitconfig.local, which setup scripts manage with `git config -f`;
-# a missing file is silently ignored.
+# Shared Git configuration, symlinked to ~/.gitconfig by every setup-scripts
+# manifest. Shared means identical on every machine: identity and portable
+# behavior only. Everything that varies per machine — signing key,
+# commit.gpgsign, credential helpers, hooks path — lives in
+# ~/.gitconfig.local, written by each platform's config/dev/gitconfig script
+# with `git config -f` (never `--global`, which would edit through the
+# symlink and dirty the clone). Credentials follow one rule: gh serves
+# github.com and gist.github.com wherever gh is authenticated; the OS
+# keyring serves every other host where one exists (ubuntu-setup-scripts
+# issue #141).
 
 [http]
 	postBuffer = 157286400
@@ -17,9 +22,3 @@
 	defaultBranch = master
 [include]
 	path = ~/.gitconfig.local
-[credential "https://github.com"]
-	helper = 
-	helper = !/usr/bin/gh auth git-credential
-[credential "https://gist.github.com"]
-	helper = 
-	helper = !/usr/bin/gh auth git-credential
