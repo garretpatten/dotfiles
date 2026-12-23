@@ -172,6 +172,7 @@ make_stubs() {
   local files_sync_timer="${STUB_FILES_SYNC_TIMER-active}"
   local watchtower_timer="${STUB_WATCHTOWER_TIMER-active}"
   local watchtower_result="${STUB_WATCHTOWER_RESULT-success}"
+  local gh_auth="${STUB_GH_AUTH-ok}"
   local upd_timer_state="${STUB_SERVER_UPDATE_STATE-active}"
   local upd_enabled="${STUB_SERVER_UPDATE_ENABLED-enabled}"
   local upd_result="${STUB_SERVER_UPDATE_RESULT-success}"
@@ -244,6 +245,13 @@ case "\$*" in
   *"--failed"*) echo "" ;;
   *) echo active ;;
 esac
+EOF
+  cat >"$bin/gh" <<EOF
+#!/usr/bin/env bash
+case "\$*" in
+  *"auth status"*) if [ "$gh_auth" = "ok" ]; then exit 0; else echo "gh: auth failed (stub)" >&2; exit "$gh_auth"; fi ;;
+esac
+exit 0
 EOF
   cat >"$bin/pgrep" <<EOF
 #!/usr/bin/env bash
@@ -900,6 +908,36 @@ AH_NOW="$SATURDAY 11:00"
 run_check wt-healthy
 assert_absent_finding "a healthy watchtower stays quiet" \
   "watchtower" "$OUT"
+
+# 25e. gh auth: a failed `gh auth status` warns — the gh token store is
+#      this machine's only durable git credential provider, and a dead
+#      token breaks every GitHub fetch and push (issue #141 follow-up).
+make_fixture gh-failed "$SATURDAY"
+STUB_GH_AUTH=1 make_stubs "$FIXTURE/bin"
+seed_baseline
+fs_seed_healthy
+AH_NOW="$SATURDAY 11:00"
+run_check gh-failed
+assert_finding "a failed gh auth status warns" "gh-auth:unauthenticated" "$OUT"
+
+# 25f. gh auth: a missing gh binary warns through the same finding.
+make_fixture gh-absent "$SATURDAY"
+STUB_GH_AUTH=127 make_stubs "$FIXTURE/bin"
+seed_baseline
+fs_seed_healthy
+AH_NOW="$SATURDAY 11:00"
+run_check gh-absent
+assert_finding "a missing gh binary warns" "gh-auth:unauthenticated" "$OUT"
+
+# 25g. gh auth: an authenticated token stays quiet.
+make_fixture gh-healthy "$SATURDAY"
+make_stubs "$FIXTURE/bin"
+seed_baseline
+fs_seed_healthy
+AH_NOW="$SATURDAY 11:00"
+run_check gh-healthy
+assert_absent_finding "an authenticated gh token stays quiet" \
+  "gh-auth" "$OUT"
 
 # 26. MCP: a cold service races the `mcp list` call — the first attempts
 #     return an empty table while the connections re-establish, so the

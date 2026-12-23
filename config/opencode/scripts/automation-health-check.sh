@@ -1353,6 +1353,32 @@ check_backup_mount_log() { # last_success_epoch
 # warns (the Proton version was downloaded beside the SSD copy with a
 # dated suffix, and both stay until one side is resolved by hand); the
 # last success older than 8 days warns, 15 days is critical.
+# GitHub credentials: the gh CLI's token store is this machine's only
+# durable git credential provider (the headless keyring has no persistent
+# collection — issue #141 in ubuntu-setup-scripts), and it drives every
+# GitHub fetch and push: the daily projects-sync and dotfiles pulls, and
+# every agent push. `gh auth status` validates the token live against the
+# API, so a revoked or expired token is caught the morning it breaks.
+check_gh_auth() {
+  local rc=0
+  gh auth status >/dev/null 2>&1 || rc=$?
+  case "$rc" in
+    0) ;;
+    127)
+      add_finding "gh-auth:unauthenticated" warning \
+        "the gh CLI is not installed" \
+        "Every GitHub fetch and push on this machine fails — the daily projects-sync and dotfiles pulls, and every agent push." \
+        "install gh (see the dotfiles README); gh auth login"
+      ;;
+    *)
+      add_finding "gh-auth:unauthenticated" warning \
+        "gh auth status failed (exit $rc)" \
+        "The GitHub token is expired or revoked; every GitHub fetch and push fails — the daily projects-sync and dotfiles pulls, and every agent push — until re-authenticated." \
+        "gh auth status; gh auth refresh (or gh auth login)"
+      ;;
+  esac
+}
+
 check_files_sync() {
   local fj="$FILES_SYNC_STATE/last-run.json"
   local outcome last_success days conflicts copied failed
@@ -1717,6 +1743,7 @@ cmd_check() {
   run_check tailscale check_tailscale
   run_check backups check_backups
   run_check files-sync check_files_sync
+  run_check gh-auth check_gh_auth
 
   local n_findings
   n_findings="$(assemble_report report)"
