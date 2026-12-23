@@ -41,7 +41,7 @@ spec=(
   "Week Ahead Preview|0 18,20 * * 0|America/New_York|run-week-ahead.sh"
   "Note Taker standards check|0 7,9,11 * * 0|America/New_York|run-note-taker.sh"
   "GitHub Fixer daily fixes|0 8,10,12 * * *|America/New_York|run-github-fixer.sh"
-  "Gmail Manager cleanup|30 8,9,10 * * 5|America/New_York|run-gmail-cleanup.sh"
+  "Gmail cleanup|30 8,9,10 * * 5|America/New_York|run-gmail-cleanup.sh"
   "Automation Health test|0 15 15 * *|America/New_York|run-automation-health-test.sh"
 )
 
@@ -80,13 +80,13 @@ opencode api post /api/session --data "$(jq -nc \
   '{id: $id, title: "GitHub Fixer",
     location: {directory: $dir}}')" >/dev/null
 
-# The Gmail Manager cleanup runner continues this dedicated session (see
+# The Gmail cleanup runner continues this dedicated session (see
 # run-gmail-cleanup.sh); create it in the home directory so the cleanup
 # reports share one thread with Garret.
 opencode api post /api/session --data "$(jq -nc \
   --arg id "ses_gmail_manager" \
   --arg dir "$HOME" \
-  '{id: $id, title: "Gmail Manager",
+  '{id: $id, title: "Gmail Cleanup",
     location: {directory: $dir}}')" >/dev/null
 
 for entry in "${spec[@]}"; do

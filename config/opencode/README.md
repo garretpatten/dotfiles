@@ -41,6 +41,10 @@ and how a scheduled skill runs.
   OpenCode automation and the server itself, emailing
   `garret.patten@proton.me` only when something is wrong (documented
   below).
+- **`gmail-cleanup`** — Friday Gmail marketing cleanup: trashes pure
+  marketing mail in the window since the last completed run,
+  unsubscribes through one-click links, and lists Promos filter
+  candidates for his approval (documented below).
 - **`week-ahead`** — Sunday-evening preview of the coming Monday
   through Sunday: calendars, holidays, liturgical highlights, due
   tasks, weather, and heads-up notes, in one email (documented below).
@@ -79,24 +83,12 @@ for the `GitHub Fixer daily fixes` automation, continuing the dedicated
 `ses_github_fixer` session in the Projects directory — the session
 Garret picks issues in, from the OpenCode mobile app or anywhere.
 
-`agents/gmail-manager.md` defines Garret's **Gmail Manager** agent,
-recreated from the former Gmail Manager Grok Bot. It
-manages his Gmail: the Friday marketing
-cleanup documented in Scheduled usage below, plus general Gmail help on
-request. Its `permissions` enforce the hard rules — sending, replying,
-and forwarding denied — while allowing the routine's unattended writes
-(trash, and filters after his approval) plus the drafts and labels
-general Gmail help needs, and the
-Markdown body is the system prompt with the rest of the rules, the
-cleanup's fixed steps, the after-approval filter flow, and the state
-file contract. `scripts/run-gmail-cleanup.sh` runs it headlessly for its
-automation,
-continuing the dedicated `ses_gmail_manager` session in the home
-directory — the one thread Garret reads reports in, approves Promos
-candidates in, and opens from the phone (one message attaches the push
-callback; renew monthly). The weekday recruiter sweep was this agent's
-routine from 2026-12-19 to 2026-12-20; Grok Bot owns it again, and the
-agent declines sweep requests by name with that pointer.
+The Gmail cleanup was the **Gmail Manager** agent's routine until
+2026-12-22, when it moved to the `gmail-cleanup` skill (see Gmail
+Cleanup below) and the agent — recreated from the former Gmail Manager
+Grok Bot — was deleted: one scheduled routine did not need an agent.
+The weekday recruiter sweep had already left the agent on 2026-12-20;
+Grok Bot owns it again.
 
 The running daemon discovers agent files when the `agents/` symlink
 itself changes (its file watcher cannot see inside the symlink target):
@@ -261,14 +253,17 @@ retry no-ops once the day is done; a failure sets `failed`, sends
 nothing, and leaves `lastDigestCompletedAt` unchanged so the retry
 covers the same window.
 
-## Gmail Manager
+## Gmail Cleanup
 
-`agents/gmail-manager.md` (an agent, not a skill — see Agents above)
-runs Garret's Gmail cleanup routine through the machine-local Gmail MCP
-server, reporting into the dedicated `ses_gmail_manager` session so he
-reads one thread for it. It never sends: `send_message`, `reply`, and
-`forward` are permission-denied at the agent; everything it writes is a
-trash or an approved filter.
+`skills/gmail-cleanup/` (formerly the Gmail Manager agent — see Agents
+above) runs Garret's Gmail cleanup routine through the machine-local
+Gmail MCP server, reporting into the dedicated `ses_gmail_manager`
+session so he reads one thread for it. It never sends: `send_message`,
+`reply`, and `forward` are forbidden by the skill's hard rules, and in
+an unattended run the runner's `--auto` approves the machine config's
+`ask` rules for the trash, label, and filter writes the routine needs,
+while attended requests in the session still prompt. Everything it
+writes is a trash or an approved filter.
 
 - **Friday cleanup** — Fridays at 8:30 AM ET, retries at 9:30 and
   10:30 AM ET. The window is the time since the last completed run (8
@@ -283,8 +278,8 @@ trash or an approved filter.
   are created only after Garret approves, never unprompted, and denies
   are remembered so they are not re-offered. The report stays silent
   when nothing was trashed, nothing was unsubscribed, and nothing
-  needs a decision. The weekday recruiter sweep was this agent's other
-  routine from 2026-12-19 to 2026-12-20; Grok Bot owns it again.
+  needs a decision. (The weekday recruiter sweep ran here from
+  2026-12-19 to 2026-12-20; Grok Bot owns it again.)
 
 State: `$HOME/.local/state/gmail-cleanup/` with the
 `{"date", "status", "notes"}` run-state in the canonical shape (written
@@ -581,11 +576,11 @@ false` in its config turns it off).
 - Personal Reporter runs daily at 7:00 PM ET, retry at 9:00 PM ET; the
   completion guard keeps the retry from re-running a finished day, and
   a nothing-new day sends no email at all.
-- Gmail Manager runs Fridays at 8:30 AM ET (marketing cleanup), with
+- Gmail Cleanup runs Fridays at 8:30 AM ET (marketing cleanup), with
   retries at 9:30 AM and 10:30 AM ET, continuing the
   `ses_gmail_manager` session; the runner's state gate makes later
   fires no-ops after a completed day, and the final firing's prompt
-  tells the agent to record the day failed and send a phone push when
+  tells the run to record the day failed and send a phone push when
   it is still incomplete. The cleanup is report-only for filters —
   candidates are listed, and filters are created only after Garret
   approves in the session. (The weekday recruiter sweep ran here from
@@ -681,10 +676,10 @@ wrap. The Automation Health runner's own state adds `outcome` (`ok`
 for a silent healthy day, `alerted` for an emailed one, `failed` when
 the fallback ran); Personal Reporter adds `completedAt` and
 `lastDigestCompletedAt`, the window anchor its retry semantics depend
-on; the three agents add `notes` and append the same record to
-`history.jsonl` alongside the state file; the Gmail cleanup also keeps
-`denied.jsonl`, the remember-list of Promos candidates Garret denied
-so they are not re-offered.
+on; the two agents (Note Taker and GitHub Fixer) add `notes` and append
+the same record to `history.jsonl` alongside the state file; the Gmail
+cleanup also keeps `denied.jsonl`, the remember-list of Promos
+candidates Garret denied so they are not re-offered.
 
 A missing file, an older date, or any other status counts as not
 completed, in both the runner's bash-side gate and each skill's own

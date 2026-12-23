@@ -1,24 +1,24 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2034,SC1091  # the config vars below feed the sourced run-common.sh
-# Gmail Manager Friday cleanup runner — invokes the gmail-manager agent
-# headlessly. Lives in this repo; the OpenCode automation references it
-# through ~/.dotfiles_path. The runner's state gate makes later fires
-# no-ops after a completed day, and the final-fire flag makes the
-# failure push deterministic.
+# Gmail cleanup Friday runner — invokes the gmail-cleanup skill headlessly.
+# Lives in this repo; the OpenCode automation references it through
+# ~/.dotfiles_path. The runner's state gate makes later fires no-ops after
+# a completed day, and the final-fire flag makes the failure push
+# deterministic.
 #
-# Every fire continues the dedicated ses_gmail_manager session, created
-# in the home directory — the one thread Garret reads cleanup reports
-# in, approves or denies Promos filter candidates in, and opens from the
-# phone (one message attaches the push callback; renew monthly). The
-# weekday recruiter sweep left this agent on 2026-12-20 (Grok Bot owns
-# it again), so the cleanup is the agent's only scheduled routine.
+# Every fire continues the dedicated ses_gmail_manager session, created in
+# the home directory — the one thread Garret reads cleanup reports in,
+# approves or denies Promos filter candidates in, and opens from the phone
+# (one message attaches the push callback; renew monthly). The runner
+# replaced the gmail-manager agent runner on 2026-12-22; the cleanup is
+# the skill's only routine.
 set -euo pipefail
 
 state_dir="$HOME/.local/state/gmail-cleanup"
-run_name="Gmail Manager cleanup"
-agent="gmail-manager"
+run_name="Gmail cleanup"
+skill="gmail-cleanup"
 session="ses_gmail_manager"
-prompt="Scheduled Gmail Manager cleanup run. Run today's cleanup exactly as your instructions specify: classify, trash pure marketing, unsubscribe, report candidates — no filters."
+prompt="@gmail-cleanup Run today's Gmail cleanup exactly as the skill specifies: classify, trash pure marketing, unsubscribe, report candidates — no filters."
 run_timeout=1800
 final_fire="10:30"
 

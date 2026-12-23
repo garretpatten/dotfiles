@@ -10,7 +10,8 @@
 #   run_name     human name used in every log line ("Sale Watch")
 #   skill        @skill mention, verified to exist before the run starts
 #   agent        agent name (--agent), verified to exist first
-#   session      session id (--session) for the agent runners
+#   session      session id (--session) for runners continuing a
+#                dedicated session (agent or skill)
 #   prompt       the prompt handed to `opencode run`
 #   model        per-runner model override (default: the flash automation
 #                model below)

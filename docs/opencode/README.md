@@ -75,10 +75,11 @@ requesting only `https://www.googleapis.com/auth/gmail.modify offline_access`.
 It exists for the scheduled email automations — Morning Brief, the Cyber
 Security Morning Brief, the Weekly Market Wrap, and the Personal
 Reporter — which need an
-unattended `send_message`, and for the Gmail Manager agent's recruiter
-sweep and Friday cleanup, whose unattended trash, draft, label, and
-filter permissions are granted in `agents/gmail-manager.md` instead of
-here. The system config allows `send_message`,
+unattended `send_message`, and for the Gmail cleanup skill, whose
+unattended trash, label, and filter writes the scheduled run's `--auto`
+approves over the ask rules here (attended requests in the
+`ses_gmail_manager` session still prompt). The system config allows
+`send_message`,
 read-only reads, and asks before every other Gmail tool. On the home
 server the `/etc/opencode/opencode.jsonc` block is written by
 ubuntu-setup-scripts (`config/server/opencode-gmail-mcp.sh`, server
