@@ -1118,6 +1118,51 @@ check_timers() {
         "systemctl --user status watchtower.service; journalctl --user -u watchtower.service -n 50"
       ;;
   esac
+  # User timer: the daemon self-heal (ubuntu-setup-scripts provisions
+  # opencode-reconcile.timer) re-applies the supervised-service reconcile
+  # every 15 minutes when the machine is quiet — it is the mechanism the
+  # forked-daemon warning's hint points at, so its schedule failing
+  # silently lets the daemon drift back outside the unit unnoticed.
+  # The timer is monotonic (OnBootSec/OnUnitActiveSec), so its next fire
+  # lives in NextElapseUSecMonotonic, not NextElapseUSecRealtime; either
+  # one scheduled counts as healthy.
+  local rec_active rec_enabled rec_next_rt rec_next_mono rec_result
+  rec_active="$(systemctl --user is-active opencode-reconcile.timer 2>/dev/null)" || true
+  rec_enabled="$(systemctl --user is-enabled opencode-reconcile.timer 2>/dev/null)" || true
+  rec_next_rt="$(systemctl --user show opencode-reconcile.timer -p NextElapseUSecRealtime --value \
+    2>/dev/null)" || rec_next_rt=""
+  rec_next_mono="$(systemctl --user show opencode-reconcile.timer -p NextElapseUSecMonotonic --value \
+    2>/dev/null)" || rec_next_mono=""
+  rec_result="$(systemctl --user show opencode-reconcile.service -p Result --value 2>/dev/null)" ||
+    rec_result=""
+  jq -cn --arg n "opencode-reconcile.timer" --arg a "${rec_active:-unknown}" \
+    '{name: $n, scope: "user", active: $a, lastTrigger: ""}' >>"$TIMERS_DATA"
+  if [[ "$rec_active" != "active" ]]; then
+    add_finding "timer:opencode-reconcile.timer:inactive" warning \
+      "Timer opencode-reconcile.timer is ${rec_active:-missing}" \
+      "The daemon self-heal timer is missing or inactive; a forked daemon stays outside the supervised unit until someone notices." \
+      "systemctl --user status opencode-reconcile.timer; re-run the ubuntu-setup-scripts provisioning"
+  elif [[ "$rec_enabled" != "enabled" ]]; then
+    add_finding "timer:opencode-reconcile.timer:disabled" warning \
+      "opencode-reconcile.timer is active but not enabled" \
+      "The daemon self-heal timer would not come back after a reboot." \
+      "systemctl --user enable opencode-reconcile.timer"
+  elif [[ -z "$rec_next_rt" || "$rec_next_rt" == "n/a" ]] &&
+    [[ -z "$rec_next_mono" || "$rec_next_mono" == "n/a" ]]; then
+    add_finding "timer:opencode-reconcile.timer:no-next" warning \
+      "opencode-reconcile.timer is active but shows no next trigger" \
+      "The self-heal timer has no scheduled next fire; it may be wedged." \
+      "systemctl --user list-timers opencode-reconcile.timer"
+  fi
+  case "$rec_result" in
+    "" | success | no) ;; # no = never fired yet; the timer check covers that
+    *)
+      add_finding "opencode-reconcile:failed" warning \
+        "opencode-reconcile.service last result is $rec_result" \
+        "The last self-heal pass did not succeed; a forked daemon can stay outside the supervised unit." \
+        "systemctl --user status opencode-reconcile.service; journalctl --user -u opencode-reconcile.service -n 50"
+      ;;
+  esac
   # System service: the daily full system upgrade (server-update.timer,
   # 7:30 PM ET). The loop above covers the timer's schedule; here the
   # enablement and the last run's result are the real signal — a failed
@@ -1377,6 +1422,83 @@ check_gh_auth() {
         "gh auth status; gh auth refresh (or gh auth login)"
       ;;
   esac
+}
+
+# ---------------------------------------------------------------------------
+# Push callbacks
+# ---------------------------------------------------------------------------
+
+# The failure alerts of the dedicated runner sessions reach the phone
+# through a push callback attached to the session, and the callback
+# expires 30 days after the last message sent to that session from the
+# phone. Phone-originated messages carry a notification callbackURL in
+# their metadata; runner-injected and scheduled messages do not, so that
+# field is the reliable "last message from the phone" signal. The lookup
+# runs through one python3 call (the sqlite3 CLI is not a dependency of
+# the server); AUTOMATION_HEALTH_SESSION_DB keeps fixture tests
+# deterministic. Sessions are "id:Label" entries, comma-separated.
+SESSION_DB="${AUTOMATION_HEALTH_SESSION_DB:-$HOME/.local/share/opencode/opencode.db}"
+PUSH_SESSIONS="${AUTOMATION_HEALTH_PUSH_SESSIONS:-ses_github_fixer:GitHub Fixer,ses_note_taker:Note Taker,ses_gmail_manager:Gmail Cleanup}"
+PUSH_CALLBACK_WARN_DAYS="${AUTOMATION_HEALTH_PUSH_WARN_DAYS:-25}"
+
+push_callbacks_last_phone_ms() { # -> {sessionId: epochMillis|null}
+  python3 - "$SESSION_DB" "$PUSH_SESSIONS" <<'PY'
+import json, sqlite3, sys
+
+out = {}
+try:
+    con = sqlite3.connect("file:" + sys.argv[1] + "?mode=ro", uri=True)
+    for spec in sys.argv[2].split(","):
+        sid = spec.split(":", 1)[0]
+        row = con.execute(
+            "select max(time_created) from session_message"
+            " where session_id = ? and type = 'user'"
+            " and data like '%callbackURL%'", (sid,)).fetchone()
+        out[sid] = row[0] if row and row[0] else None
+    print(json.dumps(out))
+except Exception:
+    sys.exit(1)
+PY
+}
+
+check_push_callbacks() {
+  local data spec sid label ms days last_date
+  if ! data="$(push_callbacks_last_phone_ms)"; then
+    add_finding "push-callback:unavailable" warning \
+      "Push-callback check could not read the session store" \
+      "$SESSION_DB is missing, locked, or unreadable; the phone push callback ages of the dedicated runner sessions are unverified this run." \
+      "Check that opencode.service is running and the OpenCode database exists; the check retries next run."
+    sysfact pushCallbacks "unavailable"
+    return 0
+  fi
+  IFS=',' read -ra specs <<<"$PUSH_SESSIONS"
+  for spec in "${specs[@]}"; do
+    sid="${spec%%:*}"
+    label="${spec#*:}"
+    ms="$(jq -r --arg s "$sid" '.[$s] // empty' <<<"$data" 2>/dev/null)"
+    if [[ -z "$ms" || "$ms" == "null" ]]; then
+      add_finding "push-callback:$sid:unknown" warning \
+        "No phone message on record for $label ($sid)" \
+        "The OpenCode session store has no phone-originated message for this session, so its push callback cannot be dated. If the session was re-imported, older messages may not have survived; if no message was ever sent from the phone, no callback is attached yet. Either way its failure alert may not reach the phone." \
+        "Open the session in the OpenCode mobile app and send it one message; that attaches the push callback the failure alert needs (it expires 30 days after the last phone message)."
+      sysfact "pushCallback_$sid" "unknown"
+      continue
+    fi
+    days=$(((NOW_EPOCH * 1000 - ms) / 86400000))
+    last_date="$(et -d "@$((ms / 1000))" '+%F')"
+    if ((days >= 30)); then
+      add_finding "push-callback:$sid:age" critical \
+        "$label push callback expired ($days days since the last phone message)" \
+        "The phone push callback attached to $sid expires 30 days after the last message sent to it from the phone (last one $last_date); the failure alert of its automation can no longer reach the phone." \
+        "Open the session in the OpenCode mobile app and send it one message; that attaches a fresh callback for another 30 days."
+    elif ((days >= PUSH_CALLBACK_WARN_DAYS)); then
+      add_finding "push-callback:$sid:age" warning \
+        "$label push callback near expiry ($days days since the last phone message)" \
+        "The phone push callback attached to $sid expires 30 days after the last message sent to it from the phone (last one $last_date); after day 30 its failure alert cannot reach the phone." \
+        "Open the session in the OpenCode mobile app and send it one message; that attaches a fresh callback for another 30 days."
+    fi
+    sysfact "pushCallback_$sid" "${days}d since $last_date"
+  done
 }
 
 check_files_sync() {
@@ -1744,6 +1866,7 @@ cmd_check() {
   run_check backups check_backups
   run_check files-sync check_files_sync
   run_check gh-auth check_gh_auth
+  run_check push-callbacks check_push_callbacks
 
   local n_findings
   n_findings="$(assemble_report report)"
